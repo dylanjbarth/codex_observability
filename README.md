@@ -55,3 +55,18 @@ The app launches as a menu bar utility (no dock icon).
 - `Sources/CodexTokenBar/TokenUsageService.swift`: JSONL discovery, parsing, file cache
 - `Sources/CodexTokenBar/Models.swift`: shared models and bucket metadata
 - `Sources/CodexTokenBar/Formatters.swift`: token formatting helpers
+
+## Roadmap
+
+- Daily budget + burn rate tracking
+- Cost estimation mode with configurable pricing profiles
+- Model/provider breakdown charts
+- Project/worktree attribution (`cwd` grouping)
+- Usage spike/anomaly detection
+- Top sessions explorer (tokens total + tokens/minute)
+- Native notification thresholds and alerts
+- Menu bar micro-sparkline trend
+- CSV/JSON export and optional local API endpoint
+- `launchd` background collector for always-warm cache
+- End-of-day/week usage forecasting
+- Day-over-day and week-over-week comparison views
