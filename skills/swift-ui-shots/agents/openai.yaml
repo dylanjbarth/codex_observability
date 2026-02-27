@@ -1,0 +1,4 @@
+interface:
+  display_name: "Swift UI Shot Capture"
+  short_description: "Capture SwiftUI app screenshots for Codex debugging"
+  default_prompt: "Capture a fresh screenshot of the target SwiftUI app and include an absolute image path for Codex."
