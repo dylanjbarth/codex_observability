@@ -21,3 +21,26 @@ enum TokenFormatter {
         value.formatted(.number.grouping(.automatic))
     }
 }
+
+enum CostFormatter {
+    private static var currencyCode: String {
+        Locale.autoupdatingCurrent.currency?.identifier ?? "USD"
+    }
+
+    static func compact(_ value: Double) -> String {
+        guard value.isFinite, value >= 0 else {
+            return "--"
+        }
+        if value > 0 && value < 0.01 {
+            return "<$0.01"
+        }
+        return value.formatted(.currency(code: currencyCode).precision(.fractionLength(2)))
+    }
+
+    static func full(_ value: Double) -> String {
+        guard value.isFinite, value >= 0 else {
+            return "--"
+        }
+        return value.formatted(.currency(code: currencyCode).precision(.fractionLength(4)))
+    }
+}

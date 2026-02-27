@@ -35,6 +35,54 @@ final class TokenUsageStore: ObservableObject {
         }
     }
 
+    @Published var inputCostPerMillion: Double {
+        didSet {
+            guard hasInitialized else { return }
+            let clamped = max(0, inputCostPerMillion)
+            if clamped != inputCostPerMillion {
+                inputCostPerMillion = clamped
+                return
+            }
+            persistCostSettings()
+        }
+    }
+
+    @Published var cachedInputCostPerMillion: Double {
+        didSet {
+            guard hasInitialized else { return }
+            let clamped = max(0, cachedInputCostPerMillion)
+            if clamped != cachedInputCostPerMillion {
+                cachedInputCostPerMillion = clamped
+                return
+            }
+            persistCostSettings()
+        }
+    }
+
+    @Published var outputCostPerMillion: Double {
+        didSet {
+            guard hasInitialized else { return }
+            let clamped = max(0, outputCostPerMillion)
+            if clamped != outputCostPerMillion {
+                outputCostPerMillion = clamped
+                return
+            }
+            persistCostSettings()
+        }
+    }
+
+    @Published var reasoningCostPerMillion: Double {
+        didSet {
+            guard hasInitialized else { return }
+            let clamped = max(0, reasoningCostPerMillion)
+            if clamped != reasoningCostPerMillion {
+                reasoningCostPerMillion = clamped
+                return
+            }
+            persistCostSettings()
+        }
+    }
+
     private let defaults = UserDefaults.standard
     private let service = TokenUsageService()
 
@@ -50,6 +98,10 @@ final class TokenUsageStore: ObservableObject {
         static let codexHomePath = "codex_token_bar.codex_home_path"
         static let includeArchived = "codex_token_bar.include_archived"
         static let refreshIntervalSeconds = "codex_token_bar.refresh_interval_seconds"
+        static let inputCostPerMillion = "codex_token_bar.input_cost_per_million"
+        static let cachedInputCostPerMillion = "codex_token_bar.cached_input_cost_per_million"
+        static let outputCostPerMillion = "codex_token_bar.output_cost_per_million"
+        static let reasoningCostPerMillion = "codex_token_bar.reasoning_cost_per_million"
     }
 
     private struct PersistedSession: Codable, Sendable {
@@ -100,6 +152,11 @@ final class TokenUsageStore: ObservableObject {
 
         let interval = defaults.object(forKey: Keys.refreshIntervalSeconds) as? Double ?? 5
         refreshIntervalSeconds = max(2, min(60, interval))
+
+        inputCostPerMillion = max(0, defaults.object(forKey: Keys.inputCostPerMillion) as? Double ?? 0)
+        cachedInputCostPerMillion = max(0, defaults.object(forKey: Keys.cachedInputCostPerMillion) as? Double ?? 0)
+        outputCostPerMillion = max(0, defaults.object(forKey: Keys.outputCostPerMillion) as? Double ?? 0)
+        reasoningCostPerMillion = max(0, defaults.object(forKey: Keys.reasoningCostPerMillion) as? Double ?? 0)
 
         loadPersistedCacheIfAvailable()
         hasInitialized = true
@@ -164,6 +221,29 @@ final class TokenUsageStore: ObservableObject {
         sessions.reduce(into: 0) { partial, session in
             partial += session.finalTotals.totalTokens
         }
+    }
+
+    var activeSessionEstimatedCost: Double {
+        estimatedCost(for: activeSession?.finalTotals ?? .zero)
+    }
+
+    var todayEstimatedCost: Double {
+        estimatedCost(for: totals(since: Calendar.autoupdatingCurrent.startOfDay(for: Date())))
+    }
+
+    var lastHourEstimatedCost: Double {
+        estimatedCost(for: totals(since: Date().addingTimeInterval(-3600)))
+    }
+
+    var allTimeEstimatedCost: Double {
+        estimatedCost(for: allTimeTotals)
+    }
+
+    var isCostEstimationConfigured: Bool {
+        inputCostPerMillion > 0 ||
+        cachedInputCostPerMillion > 0 ||
+        outputCostPerMillion > 0 ||
+        reasoningCostPerMillion > 0
     }
 
     var activeSessionFreshnessText: String {
@@ -300,6 +380,21 @@ final class TokenUsageStore: ObservableObject {
         return totals
     }
 
+    private var allTimeTotals: TokenTotals {
+        sessions.reduce(into: TokenTotals.zero) { partial, session in
+            partial.add(session.finalTotals)
+        }
+    }
+
+    private func estimatedCost(for totals: TokenTotals) -> Double {
+        let million = 1_000_000.0
+        let input = (Double(totals.inputTokens) / million) * inputCostPerMillion
+        let cached = (Double(totals.cachedInputTokens) / million) * cachedInputCostPerMillion
+        let output = (Double(totals.outputTokens) / million) * outputCostPerMillion
+        let reasoning = (Double(totals.reasoningOutputTokens) / million) * reasoningCostPerMillion
+        return input + cached + output + reasoning
+    }
+
     private func persistSettingsAndRefresh(restartTimer: Bool = false) {
         defaults.set(codexHomePath, forKey: Keys.codexHomePath)
         defaults.set(includeArchived, forKey: Keys.includeArchived)
@@ -312,6 +407,13 @@ final class TokenUsageStore: ObservableObject {
         }
 
         refreshNow()
+    }
+
+    private func persistCostSettings() {
+        defaults.set(inputCostPerMillion, forKey: Keys.inputCostPerMillion)
+        defaults.set(cachedInputCostPerMillion, forKey: Keys.cachedInputCostPerMillion)
+        defaults.set(outputCostPerMillion, forKey: Keys.outputCostPerMillion)
+        defaults.set(reasoningCostPerMillion, forKey: Keys.reasoningCostPerMillion)
     }
 
     private func loadPersistedCacheIfAvailable() {

@@ -13,6 +13,7 @@ A native macOS menu bar app that reads local Codex session logs and shows live t
   - by session
   - over time (hour, day, week buckets)
 - Recent sessions list with per-session totals
+- Estimated cost metrics (session/day/all-time) with configurable pricing
 
 ## Data source
 
@@ -46,6 +47,7 @@ The app launches as a menu bar utility (no dock icon).
 - Codex home path (default `~/.codex`)
 - Include archived sessions toggle
 - Refresh interval (2 to 30 seconds)
+- Cost estimation rates (`$ per 1M`) for input, cached input, output, reasoning
 
 ## Project layout
 
