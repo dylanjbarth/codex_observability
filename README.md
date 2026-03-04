@@ -15,6 +15,7 @@ A native macOS menu bar app that reads local Codex session logs and shows live t
   - over time (hour, day, week buckets)
 - Recent sessions list with timestamp, session name, project, and per-session totals
 - Session inspector: on-demand per-turn deep inspection with markdown-formatted context, raw JSON, and paginated tool calls/large payloads
+- Live turn inspector mode (1-5s polling) with per-turn token deltas and in-progress turn visibility
 - Estimated cost metrics (session/day/all-time) with configurable pricing
 - OpenAI pricing presets (editable/customizable)
 

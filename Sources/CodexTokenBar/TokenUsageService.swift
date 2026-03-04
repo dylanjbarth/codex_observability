@@ -14,6 +14,11 @@ actor TokenUsageService {
         var toolCallIndexByID: [String: Int] = [:]
     }
 
+    private struct TokenPoint {
+        let timestamp: Date
+        let totals: TokenTotals
+    }
+
     private struct FileSignature: Equatable {
         let modifiedAt: TimeInterval
         let size: Int64
@@ -78,6 +83,7 @@ actor TokenUsageService {
         var turnsByID: [String: MutableTurnInspection] = [:]
         var turnOrder: [String] = []
         var activeTurnID: String?
+        var tokenPoints: [TokenPoint] = []
 
         for line in readJSONLines(from: file) {
             guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
@@ -91,6 +97,17 @@ actor TokenUsageService {
             if type == "event_msg",
                let payload = object["payload"] as? [String: Any],
                let payloadType = payload["type"] as? String {
+                if payloadType == "token_count",
+                   let info = payload["info"] as? [String: Any],
+                   let totalsObject = info["total_token_usage"] as? [String: Any] {
+                    let payloadTimestamp = payload["timestamp"] as? String
+                    guard let tokenTimestamp = recordTimestamp ?? parseDate(payloadTimestamp) else {
+                        continue
+                    }
+                    tokenPoints.append(TokenPoint(timestamp: tokenTimestamp, totals: TokenTotals(dictionary: totalsObject)))
+                    continue
+                }
+
                 if payloadType == "task_started",
                    let turnID = payload["turn_id"] as? String {
                     activeTurnID = turnID
@@ -213,7 +230,9 @@ actor TokenUsageService {
             }
         }
 
-        return turnOrder.compactMap { turnID in
+        let sortedTokenPoints = tokenPoints.sorted { $0.timestamp < $1.timestamp }
+
+        let turns: [SessionTurnInspection] = turnOrder.compactMap { turnID in
             guard let turn = turnsByID[turnID] else {
                 return nil
             }
@@ -221,6 +240,7 @@ actor TokenUsageService {
             let payload = turn.contextPayload ?? ["turn_id": turn.turnID]
             let contextJSON = prettyJSONString(from: payload)
             let contextMarkdown = markdownForContext(payload: payload)
+            let tokenDelta = tokenDeltaForTurn(turn, tokenPoints: sortedTokenPoints, turnsByID: turnsByID)
 
             return SessionTurnInspection(
                 turnID: turn.turnID,
@@ -230,9 +250,12 @@ actor TokenUsageService {
                 contextMarkdown: contextMarkdown,
                 toolCalls: turn.toolCalls,
                 userMessage: turn.userMessage,
-                assistantMessage: turn.assistantMessage
+                assistantMessage: turn.assistantMessage,
+                tokenDelta: tokenDelta
             )
         }
+
+        return turns
     }
 
     private func discoverFiles(config: LoaderConfig) -> [URL] {
@@ -562,5 +585,50 @@ actor TokenUsageService {
 
         let index = value.index(value.startIndex, offsetBy: maxToolOutputChars)
         return String(value[..<index]) + "\n... [truncated at \(maxToolOutputChars) chars]"
+    }
+
+    private func tokenDeltaForTurn(
+        _ turn: MutableTurnInspection,
+        tokenPoints: [TokenPoint],
+        turnsByID: [String: MutableTurnInspection]
+    ) -> TokenTotals {
+        guard let start = turn.startedAt else {
+            return .zero
+        }
+
+        let end = turn.completedAt ?? nextTurnStart(after: start, turnsByID: turnsByID) ?? Date()
+        guard end >= start else {
+            return .zero
+        }
+
+        var baseline = TokenTotals.zero
+        var peak = TokenTotals.zero
+        var foundInWindow = false
+
+        for point in tokenPoints {
+            if point.timestamp <= start {
+                baseline = point.totals
+                continue
+            }
+            if point.timestamp > end {
+                break
+            }
+
+            foundInWindow = true
+            if point.totals.totalTokens >= peak.totalTokens {
+                peak = point.totals
+            }
+        }
+
+        guard foundInWindow else {
+            return .zero
+        }
+
+        return peak.delta(from: baseline)
+    }
+
+    private func nextTurnStart(after date: Date, turnsByID: [String: MutableTurnInspection]) -> Date? {
+        let starts = turnsByID.values.compactMap(\.startedAt).filter { $0 > date }
+        return starts.min()
     }
 }

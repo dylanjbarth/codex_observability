@@ -146,6 +146,7 @@ struct SessionTurnInspection: Identifiable, Sendable, Hashable {
     let toolCalls: [ToolCallData]
     let userMessage: String?
     let assistantMessage: String?
+    let tokenDelta: TokenTotals
 
     var id: String { turnID }
 }

@@ -541,6 +541,8 @@ private struct SessionInspectorView: View {
     @State private var textPageIndex = 0
     @State private var toolCallPageIndex = 0
     @State private var selectedToolCallID: String?
+    @State private var liveModeEnabled = true
+    @State private var liveRefreshSeconds: Double = 2
 
     private let textCharsPerPage = 12_000
     private let toolCallsPerPage = 80
@@ -587,6 +589,16 @@ private struct SessionInspectorView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                HStack(spacing: 8) {
+                    Toggle("Live", isOn: $liveModeEnabled)
+                        .toggleStyle(.switch)
+                    Text("\(Int(liveRefreshSeconds))s")
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundStyle(.secondary)
+                    Slider(value: $liveRefreshSeconds, in: 1...5, step: 1)
+                        .frame(width: 90)
+                }
+                .frame(width: 190)
             }
 
             if isLoading {
@@ -617,6 +629,17 @@ private struct SessionInspectorView: View {
                         .pickerStyle(.segmented)
                         .labelsHidden()
 
+                        if let turn = selectedTurn {
+                            HStack(spacing: 10) {
+                                TokenPill(label: "Total", value: TokenFormatter.compact(turn.tokenDelta.totalTokens))
+                                TokenPill(label: "Input", value: TokenFormatter.compact(turn.tokenDelta.inputTokens))
+                                TokenPill(label: "Cached", value: TokenFormatter.compact(turn.tokenDelta.cachedInputTokens))
+                                TokenPill(label: "Output", value: TokenFormatter.compact(turn.tokenDelta.outputTokens))
+                                TokenPill(label: "Tools", value: "\(turn.toolCalls.count)")
+                                Spacer()
+                            }
+                        }
+
                         if pane == .toolCalls {
                             toolCallsPane
                         } else {
@@ -630,6 +653,13 @@ private struct SessionInspectorView: View {
         .frame(minWidth: 1100, minHeight: 720)
         .task(id: session.id) {
             await loadTurns()
+        }
+        .task(id: liveModeEnabled) {
+            guard liveModeEnabled else { return }
+            while liveModeEnabled && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(liveRefreshSeconds * 1_000_000_000))
+                await loadTurns()
+            }
         }
         .onChange(of: selectedTurnID) { _, _ in
             textPageIndex = 0
@@ -694,11 +724,16 @@ private struct SessionInspectorView: View {
     }
 
     private func loadTurns() async {
+        let previousTurnID = selectedTurnID
+        let previousToolCallID = selectedToolCallID
+
         isLoading = true
         let loaded = await store.loadTurnInspection(for: session)
         turns = loaded
-        selectedTurnID = loaded.first?.turnID
-        selectedToolCallID = loaded.first?.toolCalls.first?.callID
+        selectedTurnID = loaded.first(where: { $0.turnID == previousTurnID })?.turnID ?? loaded.first?.turnID
+        let selectedTurnToolCalls = loaded.first(where: { $0.turnID == selectedTurnID })?.toolCalls ?? []
+        selectedToolCallID = selectedTurnToolCalls.first(where: { $0.callID == previousToolCallID })?.callID
+            ?? selectedTurnToolCalls.first?.callID
         isLoading = false
     }
 
@@ -802,18 +837,48 @@ private struct SessionInspectorView: View {
 
 }
 
+private struct TokenPill: View {
+    let label: String
+    let value: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(label)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(
+            Capsule()
+                .fill(Color.white.opacity(0.08))
+        )
+    }
+}
+
 private struct TurnInspectionRow: View {
     let turn: SessionTurnInspection
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(turn.startedAt?.formatted(date: .abbreviated, time: .standard) ?? "Unknown time")
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+            HStack {
+                Text(turn.startedAt?.formatted(date: .abbreviated, time: .standard) ?? "Unknown time")
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                Spacer()
+                Text(turn.completedAt == nil ? "In progress" : "Done")
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(turn.completedAt == nil ? Color.orange : .secondary)
+            }
             Text(turn.userMessage ?? "No user message captured")
                 .font(.system(size: 11, weight: .medium, design: .rounded))
                 .lineLimit(2)
             HStack(spacing: 8) {
                 Text("tools: \(turn.toolCalls.count)")
+                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
+                Text("tok: \(TokenFormatter.compact(turn.tokenDelta.totalTokens))")
                     .font(.system(size: 10, weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)
                 Text(turn.turnID)
