@@ -75,7 +75,7 @@ actor TokenUsageService {
             cache.removeValue(forKey: cachedFile)
         }
 
-        sessions.sort { $0.startedAt > $1.startedAt }
+        sessions.sort { $0.lastUpdatedAt > $1.lastUpdatedAt }
         return UsageSnapshot(sessions: sessions)
     }
 

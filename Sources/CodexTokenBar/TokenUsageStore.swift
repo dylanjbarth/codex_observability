@@ -344,7 +344,7 @@ final class TokenUsageStore: ObservableObject {
             )
         )
 
-        let freshSessions = snapshot.sessions.sorted { $0.startedAt > $1.startedAt }
+        let freshSessions = snapshot.sessions.sorted { $0.lastUpdatedAt > $1.lastUpdatedAt }
         let freshDeltas = buildDeltas(from: freshSessions)
 
         sessions = freshSessions
@@ -443,7 +443,7 @@ final class TokenUsageStore: ObservableObject {
             return
         }
 
-        sessions = cached.sessions.map(\.asSessionData).sorted { $0.startedAt > $1.startedAt }
+        sessions = cached.sessions.map(\.asSessionData).sorted { $0.lastUpdatedAt > $1.lastUpdatedAt }
         tokenDeltas = cached.tokenDeltas.sorted { $0.timestamp < $1.timestamp }
         lastRefreshAt = cached.lastRefreshAt
         isUsingCachedData = !(sessions.isEmpty && tokenDeltas.isEmpty)
