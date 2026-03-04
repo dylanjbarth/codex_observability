@@ -652,13 +652,13 @@ private struct SessionInspectorView: View {
         .padding(14)
         .frame(minWidth: 1100, minHeight: 720)
         .task(id: session.id) {
-            await loadTurns()
+            await loadTurns(showLoading: true)
         }
         .task(id: liveModeEnabled) {
             guard liveModeEnabled else { return }
             while liveModeEnabled && !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(liveRefreshSeconds * 1_000_000_000))
-                await loadTurns()
+                await loadTurns(showLoading: false)
             }
         }
         .onChange(of: selectedTurnID) { _, _ in
@@ -723,18 +723,22 @@ private struct SessionInspectorView: View {
         }
     }
 
-    private func loadTurns() async {
+    private func loadTurns(showLoading: Bool) async {
         let previousTurnID = selectedTurnID
         let previousToolCallID = selectedToolCallID
 
-        isLoading = true
+        if showLoading {
+            isLoading = true
+        }
         let loaded = await store.loadTurnInspection(for: session)
         turns = loaded
         selectedTurnID = loaded.first(where: { $0.turnID == previousTurnID })?.turnID ?? loaded.first?.turnID
         let selectedTurnToolCalls = loaded.first(where: { $0.turnID == selectedTurnID })?.toolCalls ?? []
         selectedToolCallID = selectedTurnToolCalls.first(where: { $0.callID == previousToolCallID })?.callID
             ?? selectedTurnToolCalls.first?.callID
-        isLoading = false
+        if showLoading {
+            isLoading = false
+        }
     }
 
     private func inspectorText(for turn: SessionTurnInspection?) -> String {
