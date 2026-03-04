@@ -130,8 +130,29 @@ struct TokenSnapshot: Sendable, Hashable, Codable {
     let totals: TokenTotals
 }
 
+struct ToolCallData: Sendable, Hashable {
+    let name: String
+    let callID: String
+    let arguments: String
+    let output: String?
+}
+
+struct SessionTurnInspection: Identifiable, Sendable, Hashable {
+    let turnID: String
+    let startedAt: Date?
+    let completedAt: Date?
+    let contextJSON: String
+    let contextMarkdown: String
+    let toolCalls: [ToolCallData]
+    let userMessage: String?
+    let assistantMessage: String?
+
+    var id: String { turnID }
+}
+
 struct SessionData: Identifiable, Sendable, Hashable, Codable {
     let id: String
+    let name: String?
     let fileURL: URL
     let startedAt: Date
     let lastUpdatedAt: Date

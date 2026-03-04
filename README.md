@@ -5,6 +5,7 @@ A native macOS menu bar app that reads local Codex session logs and shows live t
 ## What it shows
 
 - Active session tokens (live from the most recently updated session)
+- Compact popover view with quick hourly graph and "Open Dashboard" action
 - Aggregated tokens for:
   - last hour
   - today
@@ -12,8 +13,10 @@ A native macOS menu bar app that reads local Codex session logs and shows live t
 - Charts:
   - by session
   - over time (hour, day, week buckets)
-- Recent sessions list with per-session totals
+- Recent sessions list with timestamp, session name, project, and per-session totals
+- Session inspector: on-demand per-turn deep inspection with markdown-formatted context, raw JSON, and paginated tool calls/large payloads
 - Estimated cost metrics (session/day/all-time) with configurable pricing
+- OpenAI pricing presets (editable/customizable)
 
 ## Data source
 
@@ -23,6 +26,7 @@ The app reads local JSONL files from:
 - optional: `~/.codex/archived_sessions/*.jsonl`
 
 It parses `event_msg` records where `payload.type == "token_count"` and uses `info.total_token_usage` snapshots.
+It also derives session names from first `user_message` records and performs deep `turn_context` parsing on demand in the inspector.
 
 ## Run
 
@@ -66,6 +70,7 @@ The app launches as a menu bar utility (no dock icon).
 - Project/worktree attribution (`cwd` grouping)
 - Usage spike/anomaly detection
 - Top sessions explorer (tokens total + tokens/minute)
+- Session search index for fast lookup by conversation topic/keywords
 - Native notification thresholds and alerts
 - Menu bar micro-sparkline trend
 - CSV/JSON export and optional local API endpoint

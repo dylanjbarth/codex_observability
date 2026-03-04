@@ -22,12 +22,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var fallbackWindow: NSWindow?
 
     private var statusItem: NSStatusItem?
+    private weak var lastAnchorButton: NSStatusBarButton?
     private var cancellables: Set<AnyCancellable> = []
     private var globalClickMonitor: Any?
     private var localClickMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let contentView = DashboardView(store: store)
+        let contentView = CompactPopoverView(
+            store: store,
+            onOpenDashboard: { [weak self] in
+                self?.openMainWindow()
+                self?.popover.performClose(nil)
+            }
+        )
         popover.contentViewController = NSHostingController(rootView: contentView)
         popover.behavior = .transient
         popover.delegate = self
@@ -54,7 +61,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         store.start()
         updateStatusTitle(store.menuBarLabel)
-        presentFallbackWindow()
     }
 
     @objc
@@ -66,10 +72,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if popover.isShown {
             popover.performClose(sender)
         } else {
+            lastAnchorButton = button
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            schedulePopoverConstraint(anchorButton: button)
+            alignPopoverToStatusButton(button)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.alignPopoverToStatusButton(button)
+            }
             installClickOutsideDismissMonitors()
-            popover.contentViewController?.view.window?.makeKey()
         }
     }
 
@@ -107,45 +117,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func schedulePopoverConstraint(anchorButton: NSStatusBarButton) {
-        constrainPopoverToVisibleScreen(anchorButton: anchorButton)
-
-        DispatchQueue.main.async { [weak self] in
-            self?.constrainPopoverToVisibleScreen(anchorButton: anchorButton)
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-            self?.constrainPopoverToVisibleScreen(anchorButton: anchorButton)
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            self?.constrainPopoverToVisibleScreen(anchorButton: anchorButton)
-        }
-    }
-
-    private func constrainPopoverToVisibleScreen(anchorButton: NSStatusBarButton) {
+    private func alignPopoverToStatusButton(_ anchorButton: NSStatusBarButton) {
         guard let popoverWindow = popover.contentViewController?.view.window else {
             return
         }
 
-        let screen = popoverWindow.screen ?? anchorButton.window?.screen ?? NSScreen.main
+        guard let buttonWindow = anchorButton.window else {
+            return
+        }
+
+        let anchorRectInWindow = anchorButton.convert(anchorButton.bounds, to: nil)
+        let anchorRectOnScreen = buttonWindow.convertToScreen(anchorRectInWindow)
+
+        let screen = popoverWindow.screen ?? buttonWindow.screen ?? NSScreen.main
         guard let visibleFrame = screen?.visibleFrame else {
             return
         }
 
         var frame = popoverWindow.frame
         let horizontalPadding: CGFloat = 10
-        let verticalPadding: CGFloat = 10
+        let topAttachmentOffset: CGFloat = 1
 
-        let maxWidth = max(320, visibleFrame.width - (horizontalPadding * 2))
-        let maxHeight = max(380, visibleFrame.height - (verticalPadding * 2))
-
-        if frame.width > maxWidth {
-            frame.size.width = maxWidth
-        }
-        if frame.height > maxHeight {
-            frame.size.height = maxHeight
-        }
+        frame.origin.y = anchorRectOnScreen.minY - frame.height + topAttachmentOffset
 
         if frame.maxX > visibleFrame.maxX - horizontalPadding {
             frame.origin.x = visibleFrame.maxX - frame.width - horizontalPadding
@@ -153,11 +146,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if frame.minX < visibleFrame.minX + horizontalPadding {
             frame.origin.x = visibleFrame.minX + horizontalPadding
         }
-        if frame.maxY > visibleFrame.maxY - verticalPadding {
-            frame.origin.y = visibleFrame.maxY - frame.height - verticalPadding
-        }
-        if frame.minY < visibleFrame.minY + verticalPadding {
-            frame.origin.y = visibleFrame.minY + verticalPadding
+        if frame.minY < visibleFrame.minY + 6 {
+            frame.origin.y = visibleFrame.minY + 6
         }
 
         popoverWindow.setFrame(frame, display: true)
@@ -167,25 +157,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.button?.toolTip = "CodexTokenBar: \(label)"
     }
 
-    private func presentFallbackWindow() {
+    private func openMainWindow() {
+        if let existing = fallbackWindow {
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 580, height: 760),
+            contentRect: NSRect(x: 0, y: 0, width: 1180, height: 840),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         window.title = "CodexTokenBar"
-        window.center()
         window.isReleasedWhenClosed = false
+        window.collectionBehavior.insert(.fullScreenPrimary)
         window.contentViewController = NSHostingController(rootView: DashboardView(store: store))
+
+        if let visibleFrame = NSScreen.main?.visibleFrame {
+            window.setFrame(visibleFrame, display: true)
+        } else {
+            window.center()
+        }
+
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async {
+            window.toggleFullScreen(nil)
+        }
         fallbackWindow = window
     }
 }
 
 extension AppDelegate: NSPopoverDelegate {
+    func popoverDidShow(_ notification: Notification) {
+        if let button = lastAnchorButton {
+            alignPopoverToStatusButton(button)
+        }
+    }
+
     func popoverDidClose(_ notification: Notification) {
         removeClickOutsideDismissMonitors()
+        lastAnchorButton = nil
     }
 }

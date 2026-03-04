@@ -106,6 +106,7 @@ final class TokenUsageStore: ObservableObject {
 
     private struct PersistedSession: Codable, Sendable {
         let id: String
+        let name: String?
         let filePath: String
         let startedAt: Date
         let lastUpdatedAt: Date
@@ -114,6 +115,7 @@ final class TokenUsageStore: ObservableObject {
 
         init(from session: SessionData) {
             id = session.id
+            name = session.name
             filePath = session.fileURL.path
             startedAt = session.startedAt
             lastUpdatedAt = session.lastUpdatedAt
@@ -124,6 +126,7 @@ final class TokenUsageStore: ObservableObject {
         var asSessionData: SessionData {
             SessionData(
                 id: id,
+                name: name,
                 fileURL: URL(filePath: filePath),
                 startedAt: startedAt,
                 lastUpdatedAt: lastUpdatedAt,
@@ -182,6 +185,10 @@ final class TokenUsageStore: ObservableObject {
     func openSessionsDirectory() {
         let sessionsURL = URL(filePath: resolvedCodexHomePath).appending(path: "sessions", directoryHint: .isDirectory)
         NSWorkspace.shared.open(sessionsURL)
+    }
+
+    func loadTurnInspection(for session: SessionData) async -> [SessionTurnInspection] {
+        await service.loadTurnInspections(file: session.fileURL)
     }
 
     var activeSession: SessionData? {

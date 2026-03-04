@@ -15,6 +15,15 @@ private enum ChartMode: String, CaseIterable, Identifiable {
     }
 }
 
+private struct PricingPreset: Identifiable {
+    let id: String
+    let title: String
+    let inputPerMillion: Double
+    let cachedInputPerMillion: Double
+    let outputPerMillion: Double
+    let reasoningPerMillion: Double
+}
+
 struct DashboardView: View {
     @ObservedObject var store: TokenUsageStore
 
@@ -22,12 +31,43 @@ struct DashboardView: View {
     @State private var granularity: TimeGranularity = .hour
     @State private var settingsExpanded = false
     @State private var codexPathDraft = ""
+    @State private var inspectedSession: SessionData?
+    @State private var selectedPricingPresetID = "openai-gpt-5-2-codex"
 
     private let metricColumns = [
         GridItem(.flexible(minimum: 120), spacing: 10),
         GridItem(.flexible(minimum: 120), spacing: 10)
     ]
     private let rateFormat = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...4))
+    private let cardFill = Color(red: 0.11, green: 0.13, blue: 0.19).opacity(0.92)
+    private let cardStroke = Color.white.opacity(0.12)
+
+    private let pricingPresets: [PricingPreset] = [
+        PricingPreset(
+            id: "openai-gpt-5-2-codex",
+            title: "OpenAI GPT-5.2 Codex (Mar 3, 2026)",
+            inputPerMillion: 1.5,
+            cachedInputPerMillion: 0.15,
+            outputPerMillion: 6.0,
+            reasoningPerMillion: 0
+        ),
+        PricingPreset(
+            id: "openai-gpt-5-1-codex",
+            title: "OpenAI GPT-5.1 Codex (Mar 3, 2026)",
+            inputPerMillion: 1.75,
+            cachedInputPerMillion: 0.175,
+            outputPerMillion: 14.0,
+            reasoningPerMillion: 0
+        ),
+        PricingPreset(
+            id: "custom",
+            title: "Custom",
+            inputPerMillion: 0,
+            cachedInputPerMillion: 0,
+            outputPerMillion: 0,
+            reasoningPerMillion: 0
+        )
+    ]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -44,22 +84,39 @@ struct DashboardView: View {
 
             footer
         }
-        .frame(width: 560, height: 720)
+        .frame(
+            minWidth: 560,
+            idealWidth: 560,
+            maxWidth: .infinity,
+            minHeight: 720,
+            idealHeight: 720,
+            maxHeight: .infinity
+        )
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.95, green: 0.98, blue: 1.0),
-                    Color(red: 0.88, green: 0.93, blue: 0.98)
+                    Color(red: 0.06, green: 0.08, blue: 0.13),
+                    Color(red: 0.04, green: 0.06, blue: 0.11)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
         )
+        .preferredColorScheme(.dark)
         .task {
             if codexPathDraft.isEmpty {
                 codexPathDraft = store.codexHomePath
             }
             store.start()
+            if store.inputCostPerMillion == 0,
+               store.cachedInputCostPerMillion == 0,
+               store.outputCostPerMillion == 0,
+               store.reasoningCostPerMillion == 0 {
+                applyPricingPresetIfNeeded()
+            }
+        }
+        .sheet(item: $inspectedSession) { session in
+            SessionInspectorView(store: store, session: session)
         }
     }
 
@@ -111,7 +168,11 @@ struct DashboardView: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 16)
-                .fill(.thinMaterial)
+                .fill(cardFill)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(cardStroke, lineWidth: 1)
+                )
         )
     }
 
@@ -162,7 +223,11 @@ struct DashboardView: View {
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 16)
-                .fill(.thinMaterial)
+                .fill(cardFill)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(cardStroke, lineWidth: 1)
+                )
         )
     }
 
@@ -178,9 +243,13 @@ struct DashboardView: View {
             } else {
                 ForEach(store.recentSessions) { session in
                     HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 3) {
                             Text(session.startedAt.formatted(date: .abbreviated, time: .shortened))
                                 .font(.system(size: 12, weight: .semibold, design: .rounded))
+
+                            Text(session.name ?? "Untitled session")
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .lineLimit(1)
 
                             Text((session.cwd as NSString?)?.lastPathComponent ?? session.fileURL.deletingPathExtension().lastPathComponent)
                                 .font(.system(size: 11, weight: .medium, design: .rounded))
@@ -192,6 +261,12 @@ struct DashboardView: View {
 
                         Text(TokenFormatter.compact(session.finalTotals.totalTokens))
                             .font(.system(size: 12, weight: .bold, design: .rounded))
+
+                        Button("Inspect") {
+                            inspectedSession = session
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
                     }
                 }
             }
@@ -199,7 +274,11 @@ struct DashboardView: View {
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 16)
-                .fill(.thinMaterial)
+                .fill(cardFill)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(cardStroke, lineWidth: 1)
+                )
         )
     }
 
@@ -233,12 +312,30 @@ struct DashboardView: View {
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundStyle(.secondary)
 
+                    HStack(spacing: 8) {
+                        Picker("Preset", selection: $selectedPricingPresetID) {
+                            ForEach(pricingPresets) { preset in
+                                Text(preset.title).tag(preset.id)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+
+                        Button("Apply") {
+                            applyPricingPresetIfNeeded()
+                        }
+                        .disabled(selectedPricingPresetID == "custom")
+                    }
+
                     CostRateRow(label: "Input", value: $store.inputCostPerMillion, format: rateFormat)
                     CostRateRow(label: "Cached Input", value: $store.cachedInputCostPerMillion, format: rateFormat)
                     CostRateRow(label: "Output", value: $store.outputCostPerMillion, format: rateFormat)
                     CostRateRow(label: "Reasoning", value: $store.reasoningCostPerMillion, format: rateFormat)
 
                     Text("Reasoning is optional; set to 0 if already included in output pricing.")
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundStyle(.secondary)
+                    Text("Pricing preset source: OpenAI API pricing docs (checked March 3, 2026). Rates may change.")
                         .font(.system(size: 11, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
                 }
@@ -249,7 +346,11 @@ struct DashboardView: View {
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 16)
-                .fill(.thinMaterial)
+                .fill(cardFill)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(cardStroke, lineWidth: 1)
+                )
         )
     }
 
@@ -277,6 +378,19 @@ struct DashboardView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(.ultraThinMaterial)
+    }
+
+    private func applyPricingPresetIfNeeded() {
+        guard let preset = pricingPresets.first(where: { $0.id == selectedPricingPresetID }),
+              preset.id != "custom"
+        else {
+            return
+        }
+
+        store.inputCostPerMillion = preset.inputPerMillion
+        store.cachedInputCostPerMillion = preset.cachedInputPerMillion
+        store.outputCostPerMillion = preset.outputPerMillion
+        store.reasoningCostPerMillion = preset.reasoningPerMillion
     }
 }
 
@@ -397,5 +511,316 @@ private struct TimelineChart: View {
             AxisMarks(position: .leading)
         }
         .frame(height: 220)
+    }
+}
+
+private enum InspectorPane: String, CaseIterable, Identifiable {
+    case markdown
+    case rawContext
+    case toolCalls
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .markdown: return "Markdown"
+        case .rawContext: return "Raw JSON"
+        case .toolCalls: return "Tool Calls"
+        }
+    }
+}
+
+private struct SessionInspectorView: View {
+    @ObservedObject var store: TokenUsageStore
+    let session: SessionData
+
+    @State private var turns: [SessionTurnInspection] = []
+    @State private var selectedTurnID: String?
+    @State private var isLoading = true
+    @State private var pane: InspectorPane = .markdown
+    @State private var textPageIndex = 0
+    @State private var toolCallPageIndex = 0
+    @State private var selectedToolCallID: String?
+
+    private let textCharsPerPage = 12_000
+    private let toolCallsPerPage = 80
+
+    private var selectedTurn: SessionTurnInspection? {
+        guard let selectedTurnID else {
+            return turns.first
+        }
+        return turns.first { $0.turnID == selectedTurnID }
+    }
+
+    private var pagedToolCalls: [ToolCallData] {
+        guard let turn = selectedTurn else { return [] }
+        let start = toolCallPageIndex * toolCallsPerPage
+        guard start < turn.toolCalls.count else { return [] }
+        let end = min(start + toolCallsPerPage, turn.toolCalls.count)
+        return Array(turn.toolCalls[start..<end])
+    }
+
+    private var selectedToolCall: ToolCallData? {
+        guard let id = selectedToolCallID else {
+            return pagedToolCalls.first
+        }
+        if let inPage = pagedToolCalls.first(where: { $0.callID == id }) {
+            return inPage
+        }
+        return selectedTurn?.toolCalls.first(where: { $0.callID == id })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Session Inspector")
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                    Text(session.name ?? "Untitled session")
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    Text(session.id)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    Text("\(turns.count) turns")
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+
+            if isLoading {
+                ProgressView("Loading turn-by-turn context...")
+                    .controlSize(.small)
+                Spacer()
+            } else if turns.isEmpty {
+                Text("No turn data found for this session.")
+                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
+                Spacer()
+            } else {
+                HStack(spacing: 12) {
+                    List(selection: $selectedTurnID) {
+                        ForEach(turns) { turn in
+                            TurnInspectionRow(turn: turn)
+                                .tag(turn.turnID)
+                        }
+                    }
+                    .frame(width: 360)
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Picker("Inspector pane", selection: $pane) {
+                            ForEach(InspectorPane.allCases) { item in
+                                Text(item.title).tag(item)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+
+                        if pane == .toolCalls {
+                            toolCallsPane
+                        } else {
+                            pagedTextPane(text: inspectorText(for: selectedTurn))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(minWidth: 1100, minHeight: 720)
+        .task(id: session.id) {
+            await loadTurns()
+        }
+        .onChange(of: selectedTurnID) { _, _ in
+            textPageIndex = 0
+            toolCallPageIndex = 0
+            selectedToolCallID = selectedTurn?.toolCalls.first?.callID
+        }
+        .onChange(of: pane) { _, _ in
+            textPageIndex = 0
+        }
+    }
+
+    private var toolCallsPane: some View {
+        HStack(spacing: 10) {
+            VStack(spacing: 8) {
+                HStack {
+                    Text("Calls")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    Spacer()
+                    Text(toolCallsPagingLabel(for: selectedTurn))
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundStyle(.secondary)
+                }
+
+                List(selection: $selectedToolCallID) {
+                    ForEach(pagedToolCalls, id: \.callID) { call in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(call.name)
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            Text(call.callID)
+                                .font(.system(size: 10, weight: .regular, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .tag(call.callID)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Button("Prev") {
+                        if toolCallPageIndex > 0 {
+                            toolCallPageIndex -= 1
+                            selectedToolCallID = pagedToolCalls.first?.callID
+                        }
+                    }
+                    .disabled(toolCallPageIndex == 0)
+
+                    Button("Next") {
+                        guard let turn = selectedTurn else { return }
+                        let maxPage = max(0, (turn.toolCalls.count - 1) / toolCallsPerPage)
+                        if toolCallPageIndex < maxPage {
+                            toolCallPageIndex += 1
+                            selectedToolCallID = pagedToolCalls.first?.callID
+                        }
+                    }
+                    .disabled(!hasNextToolCallPage)
+                }
+            }
+            .frame(width: 320)
+
+            pagedTextPane(text: toolCallDetailText(selectedToolCall))
+        }
+    }
+
+    private func loadTurns() async {
+        isLoading = true
+        let loaded = await store.loadTurnInspection(for: session)
+        turns = loaded
+        selectedTurnID = loaded.first?.turnID
+        selectedToolCallID = loaded.first?.toolCalls.first?.callID
+        isLoading = false
+    }
+
+    private func inspectorText(for turn: SessionTurnInspection?) -> String {
+        guard let turn else { return "" }
+
+        switch pane {
+        case .markdown:
+            return turn.contextMarkdown
+        case .rawContext:
+            return turn.contextJSON
+        case .toolCalls:
+            return ""
+        }
+    }
+
+    private var hasNextToolCallPage: Bool {
+        guard let turn = selectedTurn else { return false }
+        return (toolCallPageIndex + 1) * toolCallsPerPage < turn.toolCalls.count
+    }
+
+    private func toolCallsPagingLabel(for turn: SessionTurnInspection?) -> String {
+        guard let turn else { return "0 / 0" }
+        let maxPage = max(0, (turn.toolCalls.count - 1) / toolCallsPerPage)
+        return "Page \(toolCallPageIndex + 1) / \(maxPage + 1)"
+    }
+
+    @ViewBuilder
+    private func pagedTextPane(text: String) -> some View {
+        let pages = paginate(text: text, charsPerPage: textCharsPerPage)
+        let safePage = min(max(0, textPageIndex), max(0, pages.count - 1))
+
+        VStack(spacing: 8) {
+            HStack {
+                Spacer()
+                Text("Page \(safePage + 1) / \(max(1, pages.count))")
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
+                Button("Prev") {
+                    if textPageIndex > 0 { textPageIndex -= 1 }
+                }
+                .disabled(textPageIndex == 0)
+
+                Button("Next") {
+                    if textPageIndex + 1 < pages.count { textPageIndex += 1 }
+                }
+                .disabled(textPageIndex + 1 >= pages.count)
+            }
+
+            ScrollView {
+                Text(pages.isEmpty ? "" : pages[safePage])
+                    .font(.system(size: 12, weight: .regular, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .textSelection(.enabled)
+                    .padding(10)
+            }
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Color.black.opacity(0.04))
+            )
+        }
+    }
+
+    private func toolCallDetailText(_ call: ToolCallData?) -> String {
+        guard let call else {
+            return "No tool call selected."
+        }
+
+        let output = call.output ?? "_No output captured_"
+        return """
+        # `\(call.name)`
+
+        - Call ID: `\(call.callID)`
+
+        ## Arguments
+        ```json
+        \(call.arguments)
+        ```
+
+        ## Output
+        ```text
+        \(output)
+        ```
+        """
+    }
+
+    private func paginate(text: String, charsPerPage: Int) -> [String] {
+        guard !text.isEmpty, charsPerPage > 0 else {
+            return [""]
+        }
+
+        var pages: [String] = []
+        var index = text.startIndex
+        while index < text.endIndex {
+            let next = text.index(index, offsetBy: charsPerPage, limitedBy: text.endIndex) ?? text.endIndex
+            pages.append(String(text[index..<next]))
+            index = next
+        }
+        return pages
+    }
+
+}
+
+private struct TurnInspectionRow: View {
+    let turn: SessionTurnInspection
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(turn.startedAt?.formatted(date: .abbreviated, time: .standard) ?? "Unknown time")
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+            Text(turn.userMessage ?? "No user message captured")
+                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .lineLimit(2)
+            HStack(spacing: 8) {
+                Text("tools: \(turn.toolCalls.count)")
+                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
+                Text(turn.turnID)
+                    .font(.system(size: 10, weight: .regular, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
     }
 }
