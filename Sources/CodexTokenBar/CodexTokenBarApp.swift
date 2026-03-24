@@ -172,20 +172,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         window.title = "CodexTokenBar"
         window.isReleasedWhenClosed = false
-        window.collectionBehavior.insert(.fullScreenPrimary)
         window.contentViewController = NSHostingController(rootView: DashboardView(store: store))
-
-        if let visibleFrame = NSScreen.main?.visibleFrame {
-            window.setFrame(visibleFrame, display: true)
-        } else {
-            window.center()
-        }
+        window.center()
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        DispatchQueue.main.async {
-            window.toggleFullScreen(nil)
-        }
         fallbackWindow = window
     }
 }
