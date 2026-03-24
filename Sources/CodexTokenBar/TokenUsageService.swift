@@ -3,6 +3,13 @@ import Foundation
 actor TokenUsageService {
     private let maxToolOutputChars = 20_000
 
+    private struct SessionTurnSummary {
+        let turnID: String
+        var startedAt: Date? = nil
+        var completedAt: Date? = nil
+        var model: String? = nil
+    }
+
     private struct MutableTurnInspection {
         let turnID: String
         var startedAt: Date? = nil
@@ -179,7 +186,14 @@ actor TokenUsageService {
                     if turnsByID[turnID] == nil {
                         turnOrder.append(turnID)
                     }
-                    let call = ToolCallData(name: name, callID: callID, arguments: args, output: nil)
+                    let call = ToolCallData(
+                        name: name,
+                        callID: callID,
+                        arguments: args,
+                        output: nil,
+                        startedAt: recordTimestamp,
+                        completedAt: nil
+                    )
                     turn.toolCallIndexByID[callID] = turn.toolCalls.count
                     turn.toolCalls.append(call)
                     turnsByID[turnID] = turn
@@ -200,7 +214,9 @@ actor TokenUsageService {
                             name: existing.name,
                             callID: existing.callID,
                             arguments: existing.arguments,
-                            output: truncateLargeText(output)
+                            output: truncateLargeText(output),
+                            startedAt: existing.startedAt,
+                            completedAt: recordTimestamp
                         )
                     }
                     turnsByID[turnID] = turn
@@ -244,6 +260,7 @@ actor TokenUsageService {
 
             return SessionTurnInspection(
                 turnID: turn.turnID,
+                model: payload["model"] as? String,
                 startedAt: turn.startedAt,
                 completedAt: turn.completedAt,
                 contextJSON: contextJSON,
@@ -312,10 +329,15 @@ actor TokenUsageService {
         var sessionName: String?
         var startedAt: Date?
         var cwd: String?
+        var modelProvider: String?
         var snapshots: [TokenSnapshot] = []
         var firstTokenAt: Date?
         var lastTokenAt: Date?
         var maxTotals = TokenTotals.zero
+        var latestRateLimitSnapshot: SessionRateLimitSnapshot?
+        var turnsByID: [String: SessionTurnSummary] = [:]
+        var turnOrder: [String] = []
+        var tokenPoints: [TokenPoint] = []
 
         for line in readJSONLines(from: file) {
             guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
@@ -339,6 +361,10 @@ actor TokenUsageService {
                     cwd = rawCwd
                 }
 
+                if let rawProvider = payload["model_provider"] as? String {
+                    modelProvider = rawProvider
+                }
+
                 if startedAt == nil {
                     startedAt = parseDate(payload["timestamp"] as? String) ?? recordTimestamp
                 }
@@ -347,46 +373,89 @@ actor TokenUsageService {
 
             if type == "event_msg",
                let payload = object["payload"] as? [String: Any],
-               payload["type"] as? String == "user_message",
-               sessionName == nil,
-               let message = payload["message"] as? String {
-                sessionName = cleanSessionName(from: message)
-                continue
+               let payloadType = payload["type"] as? String {
+                if payloadType == "user_message",
+                   sessionName == nil,
+                   let message = payload["message"] as? String {
+                    sessionName = cleanSessionName(from: message)
+                    continue
+                }
+
+                if payloadType == "task_started",
+                   let turnID = payload["turn_id"] as? String {
+                    var turn = turnsByID[turnID] ?? SessionTurnSummary(turnID: turnID)
+                    if turnsByID[turnID] == nil {
+                        turnOrder.append(turnID)
+                    }
+                    if turn.startedAt == nil {
+                        turn.startedAt = recordTimestamp
+                    }
+                    turnsByID[turnID] = turn
+                    continue
+                }
+
+                if payloadType == "task_complete",
+                   let turnID = payload["turn_id"] as? String {
+                    var turn = turnsByID[turnID] ?? SessionTurnSummary(turnID: turnID)
+                    if turnsByID[turnID] == nil {
+                        turnOrder.append(turnID)
+                    }
+                    turn.completedAt = recordTimestamp
+                    turnsByID[turnID] = turn
+                    continue
+                }
+
+                if payloadType == "token_count" {
+                    latestRateLimitSnapshot = parseRateLimitSnapshot(from: payload["rate_limits"] as? [String: Any])
+
+                    guard let info = payload["info"] as? [String: Any],
+                          let totalsObject = info["total_token_usage"] as? [String: Any]
+                    else {
+                        continue
+                    }
+
+                    let totals = TokenTotals(dictionary: totalsObject)
+                    let payloadTimestamp = payload["timestamp"] as? String
+                    let snapshotTime = recordTimestamp ?? parseDate(payloadTimestamp)
+
+                    guard let snapshotTime else {
+                        continue
+                    }
+
+                    snapshots.append(TokenSnapshot(timestamp: snapshotTime, totals: totals))
+                    tokenPoints.append(TokenPoint(timestamp: snapshotTime, totals: totals))
+
+                    if let earliest = firstTokenAt {
+                        firstTokenAt = min(earliest, snapshotTime)
+                    } else {
+                        firstTokenAt = snapshotTime
+                    }
+
+                    if let latest = lastTokenAt {
+                        lastTokenAt = max(latest, snapshotTime)
+                    } else {
+                        lastTokenAt = snapshotTime
+                    }
+
+                    if totals.totalTokens >= maxTotals.totalTokens {
+                        maxTotals = totals
+                    }
+                }
             }
 
-            guard type == "event_msg",
-                  let payload = object["payload"] as? [String: Any],
-                  payload["type"] as? String == "token_count",
-                  let info = payload["info"] as? [String: Any],
-                  let totalsObject = info["total_token_usage"] as? [String: Any]
-            else {
-                continue
-            }
-
-            let totals = TokenTotals(dictionary: totalsObject)
-            let payloadTimestamp = payload["timestamp"] as? String
-            let snapshotTime = recordTimestamp ?? parseDate(payloadTimestamp)
-
-            guard let snapshotTime else {
-                continue
-            }
-
-            snapshots.append(TokenSnapshot(timestamp: snapshotTime, totals: totals))
-
-            if let earliest = firstTokenAt {
-                firstTokenAt = min(earliest, snapshotTime)
-            } else {
-                firstTokenAt = snapshotTime
-            }
-
-            if let latest = lastTokenAt {
-                lastTokenAt = max(latest, snapshotTime)
-            } else {
-                lastTokenAt = snapshotTime
-            }
-
-            if totals.totalTokens >= maxTotals.totalTokens {
-                maxTotals = totals
+            if type == "turn_context",
+               let payload = object["payload"] as? [String: Any],
+               let turnID = payload["turn_id"] as? String {
+                var turn = turnsByID[turnID] ?? SessionTurnSummary(turnID: turnID)
+                if turnsByID[turnID] == nil {
+                    turnOrder.append(turnID)
+                }
+                turn.model = payload["model"] as? String
+                let payloadTimestamp = payload["timestamp"] as? String
+                if turn.startedAt == nil {
+                    turn.startedAt = recordTimestamp ?? parseDate(payloadTimestamp)
+                }
+                turnsByID[turnID] = turn
             }
         }
 
@@ -422,6 +491,14 @@ actor TokenUsageService {
         let fallbackDate = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
         let sessionStart = startedAt ?? firstTokenAt ?? fallbackDate
         let sessionLastUpdate = lastTokenAt ?? sessionStart
+        let modelUsages = aggregateModelUsage(
+            turnOrder: turnOrder,
+            turnsByID: turnsByID,
+            tokenPoints: tokenPoints.sorted { $0.timestamp < $1.timestamp }
+        )
+        let dominantModel = modelUsages.max { lhs, rhs in
+            lhs.totals.totalTokens < rhs.totals.totalTokens
+        }?.model
 
         return SessionData(
             id: sessionID,
@@ -430,6 +507,10 @@ actor TokenUsageService {
             startedAt: sessionStart,
             lastUpdatedAt: sessionLastUpdate,
             cwd: cwd,
+            modelProvider: modelProvider,
+            dominantModel: dominantModel,
+            modelUsages: modelUsages,
+            latestRateLimitSnapshot: latestRateLimitSnapshot,
             finalTotals: maxTotals,
             snapshots: deduped
         )
@@ -488,6 +569,67 @@ actor TokenUsageService {
         }
 
         return isoBasic.date(from: raw)
+    }
+
+    private func parseRateLimitSnapshot(from payload: [String: Any]?) -> SessionRateLimitSnapshot? {
+        guard let payload else {
+            return nil
+        }
+
+        let credits = payload["credits"] as? [String: Any]
+        let balance: Double?
+        switch credits?["balance"] {
+        case let value as Double:
+            balance = value
+        case let value as NSNumber:
+            balance = value.doubleValue
+        default:
+            balance = nil
+        }
+
+        return SessionRateLimitSnapshot(
+            planType: payload["plan_type"] as? String,
+            hasCredits: credits?["has_credits"] as? Bool,
+            creditsUnlimited: credits?["unlimited"] as? Bool,
+            creditBalance: balance
+        )
+    }
+
+    private func aggregateModelUsage(
+        turnOrder: [String],
+        turnsByID: [String: SessionTurnSummary],
+        tokenPoints: [TokenPoint]
+    ) -> [SessionModelUsage] {
+        guard !turnOrder.isEmpty, !tokenPoints.isEmpty else {
+            return []
+        }
+
+        var grouped: [String: TokenTotals] = [:]
+
+        for turnID in turnOrder {
+            guard let turn = turnsByID[turnID] else {
+                continue
+            }
+
+            let model = turn.model ?? "unknown"
+            let delta = tokenDeltaForSessionTurn(turn, tokenPoints: tokenPoints, turnsByID: turnsByID)
+            guard delta.totalTokens > 0 else {
+                continue
+            }
+
+            var running = grouped[model] ?? .zero
+            running.add(delta)
+            grouped[model] = running
+        }
+
+        return grouped
+            .map { SessionModelUsage(model: $0.key, totals: $0.value) }
+            .sorted { lhs, rhs in
+                if lhs.totals.totalTokens == rhs.totals.totalTokens {
+                    return lhs.model < rhs.model
+                }
+                return lhs.totals.totalTokens > rhs.totals.totalTokens
+            }
     }
 
     private func prettyJSONString(from object: Any) -> String {
@@ -627,7 +769,52 @@ actor TokenUsageService {
         return peak.delta(from: baseline)
     }
 
+    private func tokenDeltaForSessionTurn(
+        _ turn: SessionTurnSummary,
+        tokenPoints: [TokenPoint],
+        turnsByID: [String: SessionTurnSummary]
+    ) -> TokenTotals {
+        guard let start = turn.startedAt else {
+            return .zero
+        }
+
+        let end = turn.completedAt ?? nextSessionTurnStart(after: start, turnsByID: turnsByID) ?? Date()
+        guard end >= start else {
+            return .zero
+        }
+
+        var baseline = TokenTotals.zero
+        var peak = TokenTotals.zero
+        var foundInWindow = false
+
+        for point in tokenPoints {
+            if point.timestamp <= start {
+                baseline = point.totals
+                continue
+            }
+            if point.timestamp > end {
+                break
+            }
+
+            foundInWindow = true
+            if point.totals.totalTokens >= peak.totalTokens {
+                peak = point.totals
+            }
+        }
+
+        guard foundInWindow else {
+            return .zero
+        }
+
+        return peak.delta(from: baseline)
+    }
+
     private func nextTurnStart(after date: Date, turnsByID: [String: MutableTurnInspection]) -> Date? {
+        let starts = turnsByID.values.compactMap(\.startedAt).filter { $0 > date }
+        return starts.min()
+    }
+
+    private func nextSessionTurnStart(after date: Date, turnsByID: [String: SessionTurnSummary]) -> Date? {
         let starts = turnsByID.values.compactMap(\.startedAt).filter { $0 > date }
         return starts.min()
     }

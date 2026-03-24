@@ -1,6 +1,13 @@
 import AppKit
 import Foundation
 
+private struct ModelPricing {
+    let inputPerMillion: Double
+    let cachedInputPerMillion: Double
+    let outputPerMillion: Double
+    let reasoningPerMillion: Double
+}
+
 @MainActor
 final class TokenUsageStore: ObservableObject {
     @Published private(set) var sessions: [SessionData] = []
@@ -85,6 +92,14 @@ final class TokenUsageStore: ObservableObject {
 
     private let defaults = UserDefaults.standard
     private let service = TokenUsageService()
+    private let builtInModelPricing: [String: ModelPricing] = [
+        "gpt-5.4": ModelPricing(inputPerMillion: 2.0, cachedInputPerMillion: 0.2, outputPerMillion: 8.0, reasoningPerMillion: 0),
+        "gpt-5.4-mini": ModelPricing(inputPerMillion: 0.4, cachedInputPerMillion: 0.04, outputPerMillion: 1.6, reasoningPerMillion: 0),
+        "gpt-5.3-codex": ModelPricing(inputPerMillion: 1.5, cachedInputPerMillion: 0.15, outputPerMillion: 6.0, reasoningPerMillion: 0),
+        "gpt-5.2-codex": ModelPricing(inputPerMillion: 1.5, cachedInputPerMillion: 0.15, outputPerMillion: 6.0, reasoningPerMillion: 0),
+        "gpt-5.1-codex": ModelPricing(inputPerMillion: 1.75, cachedInputPerMillion: 0.175, outputPerMillion: 14.0, reasoningPerMillion: 0),
+        "gpt-5.1-codex-mini": ModelPricing(inputPerMillion: 0.35, cachedInputPerMillion: 0.035, outputPerMillion: 1.4, reasoningPerMillion: 0)
+    ]
 
     private var hasInitialized = false
     private var hasStarted = false
@@ -92,7 +107,7 @@ final class TokenUsageStore: ObservableObject {
     private var tokenDeltas: [TokenDeltaEntry] = []
     private var lastPersistedSignature = ""
 
-    private static let cacheVersion = 1
+    private static let cacheVersion = 2
 
     private enum Keys {
         static let codexHomePath = "codex_token_bar.codex_home_path"
@@ -111,6 +126,10 @@ final class TokenUsageStore: ObservableObject {
         let startedAt: Date
         let lastUpdatedAt: Date
         let cwd: String?
+        let modelProvider: String?
+        let dominantModel: String?
+        let modelUsages: [SessionModelUsage]
+        let latestRateLimitSnapshot: SessionRateLimitSnapshot?
         let finalTotals: TokenTotals
 
         init(from session: SessionData) {
@@ -120,6 +139,10 @@ final class TokenUsageStore: ObservableObject {
             startedAt = session.startedAt
             lastUpdatedAt = session.lastUpdatedAt
             cwd = session.cwd
+            modelProvider = session.modelProvider
+            dominantModel = session.dominantModel
+            modelUsages = session.modelUsages
+            latestRateLimitSnapshot = session.latestRateLimitSnapshot
             finalTotals = session.finalTotals
         }
 
@@ -131,6 +154,10 @@ final class TokenUsageStore: ObservableObject {
                 startedAt: startedAt,
                 lastUpdatedAt: lastUpdatedAt,
                 cwd: cwd,
+                modelProvider: modelProvider,
+                dominantModel: dominantModel,
+                modelUsages: modelUsages,
+                latestRateLimitSnapshot: latestRateLimitSnapshot,
                 finalTotals: finalTotals,
                 snapshots: []
             )
@@ -231,26 +258,53 @@ final class TokenUsageStore: ObservableObject {
     }
 
     var activeSessionEstimatedCost: Double {
-        estimatedCost(for: activeSession?.finalTotals ?? .zero)
+        estimatedCost(for: activeSession)
     }
 
     var todayEstimatedCost: Double {
-        estimatedCost(for: totals(since: Calendar.autoupdatingCurrent.startOfDay(for: Date())))
+        estimatedCost(since: Calendar.autoupdatingCurrent.startOfDay(for: Date()))
     }
 
     var lastHourEstimatedCost: Double {
-        estimatedCost(for: totals(since: Date().addingTimeInterval(-3600)))
+        estimatedCost(since: Date().addingTimeInterval(-3600))
     }
 
     var allTimeEstimatedCost: Double {
-        estimatedCost(for: allTimeTotals)
+        sessions.reduce(into: 0) { partial, session in
+            partial += estimatedCost(for: session)
+        }
     }
 
     var isCostEstimationConfigured: Bool {
+        sessions.contains(where: { session in
+            session.modelUsages.contains(where: { pricing(for: $0.model) != nil })
+        }) ||
         inputCostPerMillion > 0 ||
         cachedInputCostPerMillion > 0 ||
         outputCostPerMillion > 0 ||
         reasoningCostPerMillion > 0
+    }
+
+    var costSummaryFootnote: String {
+        "API-equivalent estimate from local token logs. OpenAI seat fees, included usage, and credit billing are not exposed per session."
+    }
+
+    func modelSummary(for session: SessionData) -> String {
+        guard !session.modelUsages.isEmpty else {
+            return session.dominantModel ?? "Model unknown"
+        }
+
+        if session.modelUsages.count == 1 {
+            return session.modelUsages[0].model
+        }
+
+        let names = session.modelUsages.prefix(2).map(\.model)
+        let suffix = session.modelUsages.count > 2 ? " +\(session.modelUsages.count - 2)" : ""
+        return names.joined(separator: ", ") + suffix
+    }
+
+    func estimatedCost(forSession session: SessionData) -> Double {
+        estimatedCost(for: session)
     }
 
     var activeSessionFreshnessText: String {
@@ -393,13 +447,98 @@ final class TokenUsageStore: ObservableObject {
         }
     }
 
+    private func estimatedCost(since start: Date) -> Double {
+        sessions.reduce(into: 0) { partial, session in
+            guard session.lastUpdatedAt >= start else {
+                return
+            }
+            partial += estimatedCost(for: session)
+        }
+    }
+
+    private func estimatedCost(for session: SessionData?) -> Double {
+        guard let session else {
+            return 0
+        }
+
+        if !session.modelUsages.isEmpty {
+            return session.modelUsages.reduce(into: 0) { partial, usage in
+                partial += estimatedCost(for: usage.totals, pricing: pricing(for: usage.model))
+            }
+        }
+
+        return estimatedCost(for: session.finalTotals)
+    }
+
     private func estimatedCost(for totals: TokenTotals) -> Double {
+        estimatedCost(for: totals, pricing: manualPricing)
+    }
+
+    private func estimatedCost(for totals: TokenTotals, pricing: ModelPricing?) -> Double {
+        guard let pricing else {
+            return 0
+        }
+
         let million = 1_000_000.0
-        let input = (Double(totals.inputTokens) / million) * inputCostPerMillion
-        let cached = (Double(totals.cachedInputTokens) / million) * cachedInputCostPerMillion
-        let output = (Double(totals.outputTokens) / million) * outputCostPerMillion
-        let reasoning = (Double(totals.reasoningOutputTokens) / million) * reasoningCostPerMillion
+        let input = (Double(totals.inputTokens) / million) * pricing.inputPerMillion
+        let cached = (Double(totals.cachedInputTokens) / million) * pricing.cachedInputPerMillion
+        let output = (Double(totals.outputTokens) / million) * pricing.outputPerMillion
+        let reasoning = (Double(totals.reasoningOutputTokens) / million) * pricing.reasoningPerMillion
         return input + cached + output + reasoning
+    }
+
+    private var manualPricing: ModelPricing? {
+        guard inputCostPerMillion > 0 ||
+              cachedInputCostPerMillion > 0 ||
+              outputCostPerMillion > 0 ||
+              reasoningCostPerMillion > 0
+        else {
+            return nil
+        }
+
+        return ModelPricing(
+            inputPerMillion: inputCostPerMillion,
+            cachedInputPerMillion: cachedInputCostPerMillion,
+            outputPerMillion: outputCostPerMillion,
+            reasoningPerMillion: reasoningCostPerMillion
+        )
+    }
+
+    private func pricing(for model: String?) -> ModelPricing? {
+        guard let model else {
+            return manualPricing
+        }
+
+        let normalized = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let pricing = builtInModelPricing[normalized] {
+            return pricing
+        }
+
+        if normalized.hasPrefix("gpt-5.3-codex") {
+            return builtInModelPricing["gpt-5.3-codex"]
+        }
+
+        if normalized.hasPrefix("gpt-5.2-codex") {
+            return builtInModelPricing["gpt-5.2-codex"]
+        }
+
+        if normalized.hasPrefix("gpt-5.1-codex-mini") {
+            return builtInModelPricing["gpt-5.1-codex-mini"]
+        }
+
+        if normalized.hasPrefix("gpt-5.1-codex") {
+            return builtInModelPricing["gpt-5.1-codex"]
+        }
+
+        if normalized.hasPrefix("gpt-5.4-mini") {
+            return builtInModelPricing["gpt-5.4-mini"]
+        }
+
+        if normalized.hasPrefix("gpt-5.4") {
+            return builtInModelPricing["gpt-5.4"]
+        }
+
+        return manualPricing
     }
 
     private func persistSettingsAndRefresh(restartTimer: Bool = false) {

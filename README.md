@@ -16,8 +16,9 @@ A native macOS menu bar app that reads local Codex session logs and shows live t
 - Recent sessions list with timestamp, session name, project, and per-session totals
 - Session inspector: on-demand per-turn deep inspection with markdown-formatted context, raw JSON, and paginated tool calls/large payloads
 - Live turn inspector mode (1-5s polling) with per-turn token deltas and in-progress turn visibility
-- Estimated cost metrics (session/day/all-time) with configurable pricing
-- OpenAI pricing presets (editable/customizable)
+- API-equivalent cost metrics (session/day/all-time) with configurable fallback pricing
+- Per-session model detection and model-aware OpenAI pricing for known models
+- OpenAI pricing presets for fallback/custom overrides
 
 ## Data source
 
@@ -27,7 +28,7 @@ The app reads local JSONL files from:
 - optional: `~/.codex/archived_sessions/*.jsonl`
 
 It parses `event_msg` records where `payload.type == "token_count"` and uses `info.total_token_usage` snapshots.
-It also derives session names from first `user_message` records and performs deep `turn_context` parsing on demand in the inspector.
+It also derives session names from first `user_message` records, parses `turn_context` to detect model usage, and performs deep turn inspection on demand.
 
 ## Run
 
@@ -52,7 +53,13 @@ The app launches as a menu bar utility (no dock icon).
 - Codex home path (default `~/.codex`)
 - Include archived sessions toggle
 - Refresh interval (2 to 30 seconds)
-- Cost estimation rates (`$ per 1M`) for input, cached input, output, reasoning
+- Fallback API pricing rates (`$ per 1M`) for input, cached input, output, reasoning
+
+## Cost notes
+
+- Costs shown are API-equivalent estimates from local token logs.
+- OpenAI ChatGPT/Codex seat fees, included Business usage, and purchased credits are not exposed as per-session billed dollars in the local JSONL logs.
+- Known OpenAI models use built-in model-specific pricing automatically; custom settings are used as fallback for unknown models.
 
 ## Project layout
 

@@ -32,7 +32,7 @@ struct DashboardView: View {
     @State private var settingsExpanded = false
     @State private var codexPathDraft = ""
     @State private var inspectedSession: SessionData?
-    @State private var selectedPricingPresetID = "openai-gpt-5-2-codex"
+    @State private var selectedPricingPresetID = "openai-gpt-5-3-codex"
 
     private let metricColumns = [
         GridItem(.flexible(minimum: 120), spacing: 10),
@@ -44,8 +44,24 @@ struct DashboardView: View {
 
     private let pricingPresets: [PricingPreset] = [
         PricingPreset(
-            id: "openai-gpt-5-2-codex",
-            title: "OpenAI GPT-5.2 Codex (Mar 3, 2026)",
+            id: "openai-gpt-5-4",
+            title: "OpenAI GPT-5.4",
+            inputPerMillion: 2.0,
+            cachedInputPerMillion: 0.2,
+            outputPerMillion: 8.0,
+            reasoningPerMillion: 0
+        ),
+        PricingPreset(
+            id: "openai-gpt-5-4-mini",
+            title: "OpenAI GPT-5.4 Mini",
+            inputPerMillion: 0.4,
+            cachedInputPerMillion: 0.04,
+            outputPerMillion: 1.6,
+            reasoningPerMillion: 0
+        ),
+        PricingPreset(
+            id: "openai-gpt-5-3-codex",
+            title: "OpenAI GPT-5.3 Codex",
             inputPerMillion: 1.5,
             cachedInputPerMillion: 0.15,
             outputPerMillion: 6.0,
@@ -53,7 +69,7 @@ struct DashboardView: View {
         ),
         PricingPreset(
             id: "openai-gpt-5-1-codex",
-            title: "OpenAI GPT-5.1 Codex (Mar 3, 2026)",
+            title: "OpenAI GPT-5.1 Codex",
             inputPerMillion: 1.75,
             cachedInputPerMillion: 0.175,
             outputPerMillion: 14.0,
@@ -131,15 +147,25 @@ struct DashboardView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
 
-            if store.isCostEstimationConfigured {
-                Text("Estimated session cost: \(CostFormatter.compact(store.activeSessionEstimatedCost))")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color(red: 0.09, green: 0.47, blue: 0.37))
-            } else {
-                Text("Estimated session cost: configure rates in Settings")
+            if let activeSession = store.activeSession {
+                Text("Model: \(store.modelSummary(for: activeSession))")
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .foregroundStyle(.secondary)
             }
+
+            if store.isCostEstimationConfigured {
+                Text("API-equivalent session cost: \(CostFormatter.compact(store.activeSessionEstimatedCost))")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color(red: 0.09, green: 0.47, blue: 0.37))
+            } else {
+                Text("API-equivalent session cost: configure fallback rates in Settings")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(store.costSummaryFootnote)
+                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .foregroundStyle(.secondary)
 
             HStack {
                 Text(store.activeSessionFreshnessText)
@@ -182,8 +208,8 @@ struct DashboardView: View {
             MetricTile(title: "Last Hour", value: TokenFormatter.compact(store.lastHourTokens), tint: Color(red: 0.11, green: 0.68, blue: 0.48))
             MetricTile(title: "Sessions", value: "\(store.sessionCount)", tint: Color(red: 0.87, green: 0.44, blue: 0.21))
             MetricTile(title: "All Time", value: TokenFormatter.compact(store.allTimeTokens), tint: Color(red: 0.62, green: 0.33, blue: 0.84))
-            MetricTile(title: "Today Cost", value: CostFormatter.compact(store.todayEstimatedCost), tint: Color(red: 0.22, green: 0.51, blue: 0.36))
-            MetricTile(title: "All Time Cost", value: CostFormatter.compact(store.allTimeEstimatedCost), tint: Color(red: 0.29, green: 0.44, blue: 0.72))
+            MetricTile(title: "Today API Cost", value: CostFormatter.compact(store.todayEstimatedCost), tint: Color(red: 0.22, green: 0.51, blue: 0.36))
+            MetricTile(title: "All Time API Cost", value: CostFormatter.compact(store.allTimeEstimatedCost), tint: Color(red: 0.29, green: 0.44, blue: 0.72))
         }
     }
 
@@ -255,12 +281,22 @@ struct DashboardView: View {
                                 .font(.system(size: 11, weight: .medium, design: .rounded))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+
+                            Text(store.modelSummary(for: session))
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(Color(red: 0.62, green: 0.78, blue: 0.99))
+                                .lineLimit(1)
                         }
 
                         Spacer()
 
-                        Text(TokenFormatter.compact(session.finalTotals.totalTokens))
-                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(TokenFormatter.compact(session.finalTotals.totalTokens))
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                            Text(CostFormatter.compact(store.estimatedCost(forSession: session)))
+                                .font(.system(size: 10, weight: .medium, design: .rounded))
+                                .foregroundStyle(.secondary)
+                        }
 
                         Button("Inspect") {
                             inspectedSession = session
@@ -308,7 +344,7 @@ struct DashboardView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Cost Estimation ($ per 1M tokens)")
+                    Text("Fallback API Pricing ($ per 1M tokens)")
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundStyle(.secondary)
 
@@ -332,10 +368,16 @@ struct DashboardView: View {
                     CostRateRow(label: "Output", value: $store.outputCostPerMillion, format: rateFormat)
                     CostRateRow(label: "Reasoning", value: $store.reasoningCostPerMillion, format: rateFormat)
 
+                    Text("Known OpenAI models use built-in per-model pricing automatically. These fields are only used as fallback for unknown models.")
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundStyle(.secondary)
                     Text("Reasoning is optional; set to 0 if already included in output pricing.")
                         .font(.system(size: 11, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
-                    Text("Pricing preset source: OpenAI API pricing docs (checked March 3, 2026). Rates may change.")
+                    Text(store.costSummaryFootnote)
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundStyle(.secondary)
+                    Text("Pricing preset source: OpenAI API pricing docs. Rates may change.")
                         .font(.system(size: 11, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
                 }
@@ -515,6 +557,7 @@ private struct TimelineChart: View {
 }
 
 private enum InspectorPane: String, CaseIterable, Identifiable {
+    case timeline
     case markdown
     case rawContext
     case toolCalls
@@ -523,6 +566,7 @@ private enum InspectorPane: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .timeline: return "Timeline"
         case .markdown: return "Markdown"
         case .rawContext: return "Raw JSON"
         case .toolCalls: return "Tool Calls"
@@ -537,7 +581,7 @@ private struct SessionInspectorView: View {
     @State private var turns: [SessionTurnInspection] = []
     @State private var selectedTurnID: String?
     @State private var isLoading = true
-    @State private var pane: InspectorPane = .markdown
+    @State private var pane: InspectorPane = .timeline
     @State private var textPageIndex = 0
     @State private var toolCallPageIndex = 0
     @State private var selectedToolCallID: String?
@@ -631,6 +675,9 @@ private struct SessionInspectorView: View {
 
                         if let turn = selectedTurn {
                             HStack(spacing: 10) {
+                                if let model = turn.model {
+                                    TokenPill(label: "Model", value: model)
+                                }
                                 TokenPill(label: "Total", value: TokenFormatter.compact(turn.tokenDelta.totalTokens))
                                 TokenPill(label: "Input", value: TokenFormatter.compact(turn.tokenDelta.inputTokens))
                                 TokenPill(label: "Cached", value: TokenFormatter.compact(turn.tokenDelta.cachedInputTokens))
@@ -731,9 +778,16 @@ private struct SessionInspectorView: View {
             isLoading = true
         }
         let loaded = await store.loadTurnInspection(for: session)
-        turns = loaded
-        selectedTurnID = loaded.first(where: { $0.turnID == previousTurnID })?.turnID ?? loaded.first?.turnID
-        let selectedTurnToolCalls = loaded.first(where: { $0.turnID == selectedTurnID })?.toolCalls ?? []
+        turns = loaded.sorted { lhs, rhs in
+            switch (lhs.startedAt, rhs.startedAt) {
+            case let (l?, r?): return l > r
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): return lhs.turnID > rhs.turnID
+            }
+        }
+        selectedTurnID = turns.first(where: { $0.turnID == previousTurnID })?.turnID ?? turns.first?.turnID
+        let selectedTurnToolCalls = turns.first(where: { $0.turnID == selectedTurnID })?.toolCalls ?? []
         selectedToolCallID = selectedTurnToolCalls.first(where: { $0.callID == previousToolCallID })?.callID
             ?? selectedTurnToolCalls.first?.callID
         if showLoading {
@@ -745,6 +799,8 @@ private struct SessionInspectorView: View {
         guard let turn else { return "" }
 
         switch pane {
+        case .timeline:
+            return timelineText(for: turn)
         case .markdown:
             return turn.contextMarkdown
         case .rawContext:
@@ -811,6 +867,8 @@ private struct SessionInspectorView: View {
         # `\(call.name)`
 
         - Call ID: `\(call.callID)`
+        - Started: `\(formatted(call.startedAt))`
+        - Completed: `\(formatted(call.completedAt))`
 
         ## Arguments
         ```json
@@ -822,6 +880,79 @@ private struct SessionInspectorView: View {
         \(output)
         ```
         """
+    }
+
+    private func timelineText(for turn: SessionTurnInspection) -> String {
+        struct Event {
+            let timestamp: Date?
+            let text: String
+        }
+
+        var events: [Event] = []
+        events.append(Event(timestamp: turn.startedAt, text: "Turn started"))
+
+        for call in turn.toolCalls {
+            events.append(Event(
+                timestamp: call.startedAt,
+                text: "Tool call started: `\(call.name)` (`\(call.callID)`)"
+            ))
+            if call.completedAt != nil {
+                events.append(Event(
+                    timestamp: call.completedAt,
+                    text: "Tool call output received: `\(call.name)` (`\(call.callID)`)"
+                ))
+            }
+        }
+
+        if turn.completedAt != nil {
+            events.append(Event(timestamp: turn.completedAt, text: "Turn completed"))
+        }
+
+        let sorted = events.sorted { lhs, rhs in
+            switch (lhs.timestamp, rhs.timestamp) {
+            case let (l?, r?): return l < r
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): return lhs.text < rhs.text
+            }
+        }
+
+        var lines: [String] = []
+        lines.append("# Turn \(turn.turnID)")
+        lines.append("")
+        lines.append("## Context Sent To Agent")
+        lines.append("```markdown")
+        lines.append(turn.contextMarkdown)
+        lines.append("```")
+        lines.append("")
+        lines.append("## Chronological Events")
+
+        for event in sorted {
+            lines.append("- \(formatted(event.timestamp)) \(event.text)")
+        }
+
+        if let userMessage = turn.userMessage, !userMessage.isEmpty {
+            lines.append("")
+            lines.append("## User Message")
+            lines.append("```text")
+            lines.append(userMessage)
+            lines.append("```")
+        }
+
+        if let assistantMessage = turn.assistantMessage, !assistantMessage.isEmpty {
+            lines.append("")
+            lines.append("## Assistant Message")
+            lines.append("```text")
+            lines.append(assistantMessage)
+            lines.append("```")
+        }
+
+        return lines.joined(separator: "\n")
+    }
+
+    private func formatted(_ date: Date?) -> String {
+        guard let date else { return "--:--:--" }
+        return date.formatted(date: .omitted, time: .standard)
     }
 
     private func paginate(text: String, charsPerPage: Int) -> [String] {
@@ -879,6 +1010,12 @@ private struct TurnInspectionRow: View {
                 .font(.system(size: 11, weight: .medium, design: .rounded))
                 .lineLimit(2)
             HStack(spacing: 8) {
+                if let model = turn.model {
+                    Text(model)
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Color(red: 0.62, green: 0.78, blue: 0.99))
+                        .lineLimit(1)
+                }
                 Text("tools: \(turn.toolCalls.count)")
                     .font(.system(size: 10, weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)

@@ -130,15 +130,32 @@ struct TokenSnapshot: Sendable, Hashable, Codable {
     let totals: TokenTotals
 }
 
+struct SessionModelUsage: Identifiable, Sendable, Hashable, Codable {
+    let model: String
+    let totals: TokenTotals
+
+    var id: String { model }
+}
+
+struct SessionRateLimitSnapshot: Sendable, Hashable, Codable {
+    let planType: String?
+    let hasCredits: Bool?
+    let creditsUnlimited: Bool?
+    let creditBalance: Double?
+}
+
 struct ToolCallData: Sendable, Hashable {
     let name: String
     let callID: String
     let arguments: String
     let output: String?
+    let startedAt: Date?
+    let completedAt: Date?
 }
 
 struct SessionTurnInspection: Identifiable, Sendable, Hashable {
     let turnID: String
+    let model: String?
     let startedAt: Date?
     let completedAt: Date?
     let contextJSON: String
@@ -158,6 +175,10 @@ struct SessionData: Identifiable, Sendable, Hashable, Codable {
     let startedAt: Date
     let lastUpdatedAt: Date
     let cwd: String?
+    let modelProvider: String?
+    let dominantModel: String?
+    let modelUsages: [SessionModelUsage]
+    let latestRateLimitSnapshot: SessionRateLimitSnapshot?
     let finalTotals: TokenTotals
     let snapshots: [TokenSnapshot]
 }
