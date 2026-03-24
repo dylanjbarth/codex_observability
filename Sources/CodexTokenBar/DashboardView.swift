@@ -659,6 +659,7 @@ private enum InspectorPane: String, CaseIterable, Identifiable {
 private struct SessionInspectorView: View {
     @ObservedObject var store: TokenUsageStore
     let session: SessionData
+    @Environment(\.dismiss) private var dismiss
 
     @State private var turns: [SessionTurnInspection] = []
     @State private var selectedTurnID: String?
@@ -723,8 +724,12 @@ private struct SessionInspectorView: View {
                         .foregroundStyle(.secondary)
                     Slider(value: $liveRefreshSeconds, in: 1...5, step: 1)
                         .frame(width: 90)
+                    Button("Close") {
+                        dismiss()
+                    }
+                    .keyboardShortcut(.cancelAction)
                 }
-                .frame(width: 190)
+                .frame(width: 260)
             }
 
             if isLoading {
