@@ -232,10 +232,10 @@ final class TokenUsageStore: ObservableObject {
 
     var menuBarLabel: String {
         guard let activeSession else {
-            return "-- tok"
+            return "-- tokens"
         }
 
-        return "\(TokenFormatter.compact(activeSession.finalTotals.totalTokens)) tok"
+        return TokenFormatter.compactTokens(activeSession.finalTotals.totalTokens)
     }
 
     var sessionCount: Int {

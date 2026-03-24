@@ -20,6 +20,14 @@ enum TokenFormatter {
     static func full(_ value: Int) -> String {
         value.formatted(.number.grouping(.automatic))
     }
+
+    static func compactTokens(_ value: Int) -> String {
+        "\(compact(value)) tokens"
+    }
+
+    static func fullTokens(_ value: Int) -> String {
+        "\(full(value)) tokens"
+    }
 }
 
 enum CostFormatter {

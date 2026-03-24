@@ -142,7 +142,7 @@ struct DashboardView: View {
                 .font(.system(size: 13, weight: .medium, design: .rounded))
                 .foregroundStyle(.secondary)
 
-            Text(TokenFormatter.full(store.activeSession?.finalTotals.totalTokens ?? 0))
+            Text(TokenFormatter.fullTokens(store.activeSession?.finalTotals.totalTokens ?? 0))
                 .font(.system(size: 34, weight: .bold, design: .rounded))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -204,10 +204,10 @@ struct DashboardView: View {
 
     private var metricsGrid: some View {
         LazyVGrid(columns: metricColumns, spacing: 10) {
-            MetricTile(title: "Today", value: TokenFormatter.compact(store.todayTotalTokens), tint: Color(red: 0.13, green: 0.53, blue: 0.87))
-            MetricTile(title: "Last Hour", value: TokenFormatter.compact(store.lastHourTokens), tint: Color(red: 0.11, green: 0.68, blue: 0.48))
+            MetricTile(title: "Today Tokens", value: TokenFormatter.compactTokens(store.todayTotalTokens), tint: Color(red: 0.13, green: 0.53, blue: 0.87))
+            MetricTile(title: "Last Hour Tokens", value: TokenFormatter.compactTokens(store.lastHourTokens), tint: Color(red: 0.11, green: 0.68, blue: 0.48))
             MetricTile(title: "Sessions", value: "\(store.sessionCount)", tint: Color(red: 0.87, green: 0.44, blue: 0.21))
-            MetricTile(title: "All Time", value: TokenFormatter.compact(store.allTimeTokens), tint: Color(red: 0.62, green: 0.33, blue: 0.84))
+            MetricTile(title: "All-Time Tokens", value: TokenFormatter.compactTokens(store.allTimeTokens), tint: Color(red: 0.62, green: 0.33, blue: 0.84))
             MetricTile(title: "Today API Cost", value: CostFormatter.compact(store.todayEstimatedCost), tint: Color(red: 0.22, green: 0.51, blue: 0.36))
             MetricTile(title: "All Time API Cost", value: CostFormatter.compact(store.allTimeEstimatedCost), tint: Color(red: 0.29, green: 0.44, blue: 0.72))
         }
@@ -291,7 +291,7 @@ struct DashboardView: View {
                         Spacer()
 
                         VStack(alignment: .trailing, spacing: 2) {
-                            Text(TokenFormatter.compact(session.finalTotals.totalTokens))
+                            Text(TokenFormatter.compactTokens(session.finalTotals.totalTokens))
                                 .font(.system(size: 12, weight: .bold, design: .rounded))
                             Text(CostFormatter.compact(store.estimatedCost(forSession: session)))
                                 .font(.system(size: 10, weight: .medium, design: .rounded))
@@ -509,7 +509,13 @@ private struct SessionChart: View {
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading)
+            AxisMarks(position: .leading) { value in
+                AxisGridLine()
+                AxisTick()
+                if let tokens = value.as(Int.self) {
+                    AxisValueLabel(TokenFormatter.compact(tokens))
+                }
+            }
         }
         .frame(height: 220)
     }
@@ -550,7 +556,13 @@ private struct TimelineChart: View {
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading)
+            AxisMarks(position: .leading) { value in
+                AxisGridLine()
+                AxisTick()
+                if let tokens = value.as(Int.self) {
+                    AxisValueLabel(TokenFormatter.compact(tokens))
+                }
+            }
         }
         .frame(height: 220)
     }
@@ -678,10 +690,10 @@ private struct SessionInspectorView: View {
                                 if let model = turn.model {
                                     TokenPill(label: "Model", value: model)
                                 }
-                                TokenPill(label: "Total", value: TokenFormatter.compact(turn.tokenDelta.totalTokens))
-                                TokenPill(label: "Input", value: TokenFormatter.compact(turn.tokenDelta.inputTokens))
-                                TokenPill(label: "Cached", value: TokenFormatter.compact(turn.tokenDelta.cachedInputTokens))
-                                TokenPill(label: "Output", value: TokenFormatter.compact(turn.tokenDelta.outputTokens))
+                                TokenPill(label: "Total", value: TokenFormatter.compactTokens(turn.tokenDelta.totalTokens))
+                                TokenPill(label: "Input", value: TokenFormatter.compactTokens(turn.tokenDelta.inputTokens))
+                                TokenPill(label: "Cached", value: TokenFormatter.compactTokens(turn.tokenDelta.cachedInputTokens))
+                                TokenPill(label: "Output", value: TokenFormatter.compactTokens(turn.tokenDelta.outputTokens))
                                 TokenPill(label: "Tools", value: "\(turn.toolCalls.count)")
                                 Spacer()
                             }
@@ -1019,7 +1031,7 @@ private struct TurnInspectionRow: View {
                 Text("tools: \(turn.toolCalls.count)")
                     .font(.system(size: 10, weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)
-                Text("tok: \(TokenFormatter.compact(turn.tokenDelta.totalTokens))")
+                Text("tokens: \(TokenFormatter.compact(turn.tokenDelta.totalTokens))")
                     .font(.system(size: 10, weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)
                 Text(turn.turnID)

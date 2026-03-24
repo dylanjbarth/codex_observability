@@ -12,7 +12,7 @@ struct CompactPopoverView: View {
                     Text("Active Session")
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundStyle(.secondary)
-                    Text(TokenFormatter.compact(store.activeSession?.finalTotals.totalTokens ?? 0))
+                    Text(TokenFormatter.compactTokens(store.activeSession?.finalTotals.totalTokens ?? 0))
                         .font(.system(size: 24, weight: .bold, design: .rounded))
                 }
                 Spacer()
@@ -87,6 +87,14 @@ private struct CompactTimelineChart: View {
                 AxisValueLabel(format: .dateTime.hour())
             }
         }
-        .chartYAxis(.hidden)
+        .chartYAxis {
+            AxisMarks(position: .leading) { value in
+                AxisGridLine()
+                AxisTick()
+                if let tokens = value.as(Int.self) {
+                    AxisValueLabel(TokenFormatter.compact(tokens))
+                }
+            }
+        }
     }
 }
