@@ -724,12 +724,19 @@ private struct SessionInspectorView: View {
                         .foregroundStyle(.secondary)
                     Slider(value: $liveRefreshSeconds, in: 1...5, step: 1)
                         .frame(width: 90)
-                    Button("Close") {
+                    Button {
                         dismiss()
                     }
+                    label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .symbolRenderingMode(.hierarchical)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Close Inspector")
                     .keyboardShortcut(.cancelAction)
                 }
-                .frame(width: 260)
+                .frame(width: 236)
             }
 
             if isLoading {
