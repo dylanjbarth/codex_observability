@@ -395,19 +395,32 @@ final class TokenUsageStore: ObservableObject {
             config: LoaderConfig(
                 codexHomePath: codexPath,
                 includeArchived: includeArchived
-            )
+            ),
+            onPartialUpdate: { [weak self] partialSnapshot in
+                await MainActor.run {
+                    self?.apply(snapshot: partialSnapshot, isPartial: true)
+                }
+            }
         )
 
+        apply(snapshot: snapshot, isPartial: false)
+        lastRefreshAt = Date()
+        isUsingCachedData = false
+
+        persistUsageCacheIfNeeded()
+    }
+
+    private func apply(snapshot: UsageSnapshot, isPartial: Bool) {
         let freshSessions = snapshot.sessions.sorted { $0.lastUpdatedAt > $1.lastUpdatedAt }
         let freshDeltas = buildDeltas(from: freshSessions)
 
         sessions = freshSessions
         tokenDeltas = freshDeltas
         loadErrorMessage = nil
-        lastRefreshAt = Date()
-        isUsingCachedData = false
 
-        persistUsageCacheIfNeeded()
+        if isPartial {
+            isUsingCachedData = false
+        }
     }
 
     private func buildDeltas(from sessions: [SessionData]) -> [TokenDeltaEntry] {

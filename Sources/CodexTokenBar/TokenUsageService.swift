@@ -51,13 +51,18 @@ actor TokenUsageService {
         return formatter
     }()
 
-    func load(config: LoaderConfig) -> UsageSnapshot {
+    func load(
+        config: LoaderConfig,
+        onPartialUpdate: (@Sendable (UsageSnapshot) async -> Void)? = nil
+    ) async -> UsageSnapshot {
         let files = discoverFiles(config: config)
         var sessions: [SessionData] = []
         var liveFiles = Set<URL>()
+        var processedCount = 0
 
         for file in files {
             liveFiles.insert(file)
+            processedCount += 1
 
             guard let signature = signature(for: file) else {
                 continue
@@ -75,6 +80,12 @@ actor TokenUsageService {
 
             if let parsed {
                 sessions.append(parsed)
+            }
+
+            if let onPartialUpdate,
+               shouldEmitPartialUpdate(processedCount: processedCount, totalFileCount: files.count) {
+                let partialSessions = sessions.sorted { $0.lastUpdatedAt > $1.lastUpdatedAt }
+                await onPartialUpdate(UsageSnapshot(sessions: partialSessions))
             }
         }
 
@@ -284,7 +295,7 @@ actor TokenUsageService {
             roots.append(base.appendingPathComponent("archived_sessions", isDirectory: true))
         }
 
-        var results: [URL] = []
+        var results: [(file: URL, modifiedAt: Date)] = []
         for root in roots {
             guard fileManager.fileExists(atPath: root.path),
                   let enumerator = fileManager.enumerator(
@@ -303,12 +314,32 @@ actor TokenUsageService {
 
                 if let values = try? file.resourceValues(forKeys: [.isRegularFileKey]),
                    values.isRegularFile == true {
-                    results.append(file)
+                    let modifiedAt = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                    results.append((file: file, modifiedAt: modifiedAt))
                 }
             }
         }
 
-        return results.sorted { $0.path < $1.path }
+        return results
+            .sorted { lhs, rhs in
+                if lhs.modifiedAt == rhs.modifiedAt {
+                    return lhs.file.path > rhs.file.path
+                }
+                return lhs.modifiedAt > rhs.modifiedAt
+            }
+            .map(\.file)
+    }
+
+    private func shouldEmitPartialUpdate(processedCount: Int, totalFileCount: Int) -> Bool {
+        guard processedCount < totalFileCount else {
+            return false
+        }
+
+        if processedCount <= 3 {
+            return true
+        }
+
+        return processedCount % 12 == 0
     }
 
     private func signature(for file: URL) -> FileSignature? {
