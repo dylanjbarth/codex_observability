@@ -45,9 +45,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let button = item.button {
             button.target = self
             button.action = #selector(togglePopover(_:))
-            button.image = NSImage(systemSymbolName: "chart.line.uptrend.xyaxis", accessibilityDescription: "Codex tokens")
-            button.title = ""
-            button.imagePosition = .imageOnly
+            if let image = NSImage(systemSymbolName: "chart.line.uptrend.xyaxis", accessibilityDescription: "Codex tokens") {
+                image.isTemplate = true
+                button.image = image
+                button.title = ""
+                button.imagePosition = .imageOnly
+            } else {
+                button.image = nil
+                button.title = "CTB"
+                button.imagePosition = .noImage
+            }
             button.toolTip = store.menuBarLabel
         }
 
