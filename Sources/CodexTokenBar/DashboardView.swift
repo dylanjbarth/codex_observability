@@ -170,32 +170,44 @@ struct DashboardView: View {
             HStack {
                 Text(store.activeSessionFreshnessText)
                     .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
 
                 Spacer()
 
                 Text(store.lastRefreshText)
                     .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
+                    .frame(minWidth: 280, alignment: .trailing)
             }
+            .frame(height: 18)
 
-            if let progress = store.refreshProgressValue {
-                ProgressView(value: progress, total: 1)
-                    .progressViewStyle(.linear)
-                    .tint(Color(red: 0.28, green: 0.72, blue: 0.97))
-            }
+            ProgressView(value: store.refreshProgressValue ?? 0, total: 1)
+                .progressViewStyle(.linear)
+                .tint(Color(red: 0.28, green: 0.72, blue: 0.97))
+                .opacity(store.refreshProgressValue == nil ? 0 : 1)
+                .frame(height: 6)
 
-            if store.isUsingCachedData {
-                Text("Showing cached stats while background refresh runs.")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color(red: 0.12, green: 0.43, blue: 0.77))
-            }
+            Text("Showing cached stats while background refresh runs.")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .foregroundStyle(Color(red: 0.12, green: 0.43, blue: 0.77))
+                .opacity(store.isUsingCachedData ? 1 : 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 16)
 
-            if let error = store.loadErrorMessage {
-                Text(error)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.red)
+            Group {
+                if let error = store.loadErrorMessage {
+                    Text(error)
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.red)
+                } else {
+                    Text(" ")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 16)
         }
         .padding(14)
         .background(
