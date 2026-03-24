@@ -24,6 +24,12 @@ struct CompactPopoverView: View {
             CompactTimelineChart(buckets: store.buckets(for: .hour))
                 .frame(height: 110)
 
+            HStack(spacing: 12) {
+                LegendPill(label: "Total tokens", color: Color(red: 0.28, green: 0.72, blue: 0.97))
+                LegendPill(label: "Cached input", color: Color(red: 0.98, green: 0.66, blue: 0.24))
+                Spacer()
+            }
+
             HStack(spacing: 8) {
                 Button("Refresh") {
                     store.refreshNow()
@@ -81,6 +87,14 @@ private struct CompactTimelineChart: View {
                     endPoint: .bottom
                 )
             )
+
+            LineMark(
+                x: .value("Time", bucket.start),
+                y: .value("Cached Input Tokens", bucket.totals.cachedInputTokens)
+            )
+            .interpolationMethod(.catmullRom)
+            .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+            .foregroundStyle(Color(red: 0.98, green: 0.66, blue: 0.24))
         }
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 4)) { _ in
@@ -95,6 +109,22 @@ private struct CompactTimelineChart: View {
                     AxisValueLabel(TokenFormatter.compact(tokens))
                 }
             }
+        }
+    }
+}
+
+private struct LegendPill: View {
+    let label: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+            Text(label)
+                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .foregroundStyle(.secondary)
         }
     }
 }

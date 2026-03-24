@@ -238,6 +238,16 @@ struct DashboardView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+
+                ChartLegendRow(items: [
+                    ChartLegendItem(label: "Total tokens", color: Color(red: 0.09, green: 0.54, blue: 0.53)),
+                    ChartLegendItem(label: "Cached input tokens", color: Color(red: 0.98, green: 0.66, blue: 0.24))
+                ])
+            } else {
+                ChartLegendRow(items: [
+                    ChartLegendItem(label: "Total tokens", color: Color(red: 0.21, green: 0.6, blue: 0.96)),
+                    ChartLegendItem(label: "Cached input tokens", color: Color(red: 0.98, green: 0.66, blue: 0.24))
+                ])
             }
 
             if chartMode == .session {
@@ -490,7 +500,7 @@ private struct SessionChart: View {
         Chart(sessions) { session in
             BarMark(
                 x: .value("Session", session.startedAt),
-                y: .value("Tokens", session.finalTotals.totalTokens)
+                y: .value("Total Tokens", session.finalTotals.totalTokens)
             )
             .foregroundStyle(
                 LinearGradient(
@@ -499,6 +509,13 @@ private struct SessionChart: View {
                     endPoint: .bottom
                 )
             )
+            .cornerRadius(4)
+
+            BarMark(
+                x: .value("Session", session.startedAt),
+                y: .value("Cached Input Tokens", session.finalTotals.cachedInputTokens)
+            )
+            .foregroundStyle(Color(red: 0.98, green: 0.66, blue: 0.24).opacity(0.75))
             .cornerRadius(4)
         }
         .chartXAxis {
@@ -542,11 +559,19 @@ private struct TimelineChart: View {
 
             LineMark(
                 x: .value("Time", bucket.start),
-                y: .value("Tokens", bucket.totals.totalTokens)
+                y: .value("Total Tokens", bucket.totals.totalTokens)
             )
             .interpolationMethod(.catmullRom)
             .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             .foregroundStyle(Color(red: 0.09, green: 0.54, blue: 0.53))
+
+            LineMark(
+                x: .value("Time", bucket.start),
+                y: .value("Cached Input Tokens", bucket.totals.cachedInputTokens)
+            )
+            .interpolationMethod(.catmullRom)
+            .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round, dash: [6, 4]))
+            .foregroundStyle(Color(red: 0.98, green: 0.66, blue: 0.24))
         }
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 6)) { _ in
@@ -565,6 +590,33 @@ private struct TimelineChart: View {
             }
         }
         .frame(height: 220)
+    }
+}
+
+private struct ChartLegendItem: Identifiable {
+    let label: String
+    let color: Color
+
+    var id: String { label }
+}
+
+private struct ChartLegendRow: View {
+    let items: [ChartLegendItem]
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ForEach(items) { item in
+                HStack(spacing: 6) {
+                    Capsule()
+                        .fill(item.color)
+                        .frame(width: 16, height: 6)
+                    Text(item.label)
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+        }
     }
 }
 
