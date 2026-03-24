@@ -15,6 +15,8 @@ final class TokenUsageStore: ObservableObject {
     @Published private(set) var lastRefreshAt: Date?
     @Published private(set) var loadErrorMessage: String?
     @Published private(set) var isUsingCachedData = false
+    @Published private(set) var refreshProcessedSessions = 0
+    @Published private(set) var refreshTotalSessions = 0
 
     @Published var codexHomePath: String {
         didSet {
@@ -325,12 +327,25 @@ final class TokenUsageStore: ObservableObject {
     }
 
     var lastRefreshText: String {
+        if isLoading, refreshTotalSessions > 0 {
+            let percent = Int((Double(refreshProcessedSessions) / Double(refreshTotalSessions)) * 100)
+            return "Refreshing \(refreshProcessedSessions)/\(refreshTotalSessions) sessions (\(percent)%)"
+        }
+
         guard let lastRefreshAt else {
             return "Waiting for first refresh"
         }
 
         let base = "Refreshed \(lastRefreshAt.formatted(date: .omitted, time: .shortened))"
         return isUsingCachedData ? "\(base) (cached)" : base
+    }
+
+    var refreshProgressValue: Double? {
+        guard isLoading, refreshTotalSessions > 0 else {
+            return nil
+        }
+
+        return min(1, Double(refreshProcessedSessions) / Double(refreshTotalSessions))
     }
 
     func buckets(for granularity: TimeGranularity) -> [TimeBucket] {
@@ -377,6 +392,8 @@ final class TokenUsageStore: ObservableObject {
 
     private func refresh() async {
         isLoading = true
+        refreshProcessedSessions = 0
+        refreshTotalSessions = 0
         defer { isLoading = false }
 
         let codexPath = resolvedCodexHomePath
@@ -396,27 +413,39 @@ final class TokenUsageStore: ObservableObject {
                 codexHomePath: codexPath,
                 includeArchived: includeArchived
             ),
-            onPartialUpdate: { [weak self] partialSnapshot in
+            onPartialUpdate: { [weak self] partialSnapshot, processedCount, totalCount in
                 await MainActor.run {
-                    self?.apply(snapshot: partialSnapshot, isPartial: true)
+                    self?.apply(
+                        snapshot: partialSnapshot,
+                        isPartial: true,
+                        processedCount: processedCount,
+                        totalCount: totalCount
+                    )
                 }
             }
         )
 
-        apply(snapshot: snapshot, isPartial: false)
+        apply(
+            snapshot: snapshot,
+            isPartial: false,
+            processedCount: max(snapshot.sessions.count, refreshProcessedSessions),
+            totalCount: max(snapshot.sessions.count, refreshTotalSessions)
+        )
         lastRefreshAt = Date()
         isUsingCachedData = false
 
         persistUsageCacheIfNeeded()
     }
 
-    private func apply(snapshot: UsageSnapshot, isPartial: Bool) {
+    private func apply(snapshot: UsageSnapshot, isPartial: Bool, processedCount: Int, totalCount: Int) {
         let freshSessions = snapshot.sessions.sorted { $0.lastUpdatedAt > $1.lastUpdatedAt }
         let freshDeltas = buildDeltas(from: freshSessions)
 
         sessions = freshSessions
         tokenDeltas = freshDeltas
         loadErrorMessage = nil
+        refreshProcessedSessions = processedCount
+        refreshTotalSessions = totalCount
 
         if isPartial {
             isUsingCachedData = false

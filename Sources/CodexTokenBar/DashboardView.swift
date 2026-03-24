@@ -179,6 +179,12 @@ struct DashboardView: View {
                     .foregroundStyle(.secondary)
             }
 
+            if let progress = store.refreshProgressValue {
+                ProgressView(value: progress, total: 1)
+                    .progressViewStyle(.linear)
+                    .tint(Color(red: 0.28, green: 0.72, blue: 0.97))
+            }
+
             if store.isUsingCachedData {
                 Text("Showing cached stats while background refresh runs.")
                     .font(.system(size: 12, weight: .semibold, design: .rounded))

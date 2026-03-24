@@ -53,7 +53,7 @@ actor TokenUsageService {
 
     func load(
         config: LoaderConfig,
-        onPartialUpdate: (@Sendable (UsageSnapshot) async -> Void)? = nil
+        onPartialUpdate: (@Sendable (UsageSnapshot, Int, Int) async -> Void)? = nil
     ) async -> UsageSnapshot {
         let files = discoverFiles(config: config)
         var sessions: [SessionData] = []
@@ -85,7 +85,7 @@ actor TokenUsageService {
             if let onPartialUpdate,
                shouldEmitPartialUpdate(processedCount: processedCount, totalFileCount: files.count) {
                 let partialSessions = sessions.sorted { $0.lastUpdatedAt > $1.lastUpdatedAt }
-                await onPartialUpdate(UsageSnapshot(sessions: partialSessions))
+                await onPartialUpdate(UsageSnapshot(sessions: partialSessions), processedCount, files.count)
             }
         }
 
@@ -408,7 +408,7 @@ actor TokenUsageService {
                 if payloadType == "user_message",
                    sessionName == nil,
                    let message = payload["message"] as? String {
-                    sessionName = cleanSessionName(from: message)
+                    sessionName = candidateSessionName(from: message)
                     continue
                 }
 
@@ -472,6 +472,16 @@ actor TokenUsageService {
                         maxTotals = totals
                     }
                 }
+            }
+
+            if type == "response_item",
+               let payload = object["payload"] as? [String: Any],
+               payload["type"] as? String == "message",
+               payload["role"] as? String == "user",
+               sessionName == nil,
+               let content = payload["content"] as? [[String: Any]],
+               let message = extractText(from: content) {
+                sessionName = candidateSessionName(from: message)
             }
 
             if type == "turn_context",
@@ -729,22 +739,70 @@ actor TokenUsageService {
         """
     }
 
-    private func cleanSessionName(from message: String) -> String {
-        let firstLine = message
+    private func extractText(from content: [[String: Any]]) -> String? {
+        let chunks = content.compactMap { item -> String? in
+            guard let text = item["text"] as? String else {
+                return nil
+            }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+
+        guard !chunks.isEmpty else {
+            return nil
+        }
+
+        return chunks.joined(separator: "\n")
+    }
+
+    private func candidateSessionName(from message: String) -> String? {
+        let lines = message
             .components(separatedBy: .newlines)
-            .first?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
 
-        guard !firstLine.isEmpty else {
-            return "Untitled session"
+        let ignoredPrefixes = [
+            "# AGENTS.md instructions",
+            "<INSTRUCTIONS>",
+            "</INSTRUCTIONS>",
+            "<environment_context>",
+            "</environment_context>",
+            "--- project-doc ---",
+            "<permissions instructions>",
+            "</permissions instructions>"
+        ]
+
+        for line in lines {
+            if ignoredPrefixes.contains(where: { line.hasPrefix($0) }) {
+                continue
+            }
+
+            if line.hasPrefix("<") && line.hasSuffix(">") {
+                continue
+            }
+
+            if line.hasPrefix("## ") || line.hasPrefix("- ") || line.hasPrefix("```") {
+                continue
+            }
+
+            let sanitized = line.replacingOccurrences(of: "`", with: "")
+            guard sanitized.count >= 6 else {
+                continue
+            }
+
+            if sanitized.count <= 88 {
+                return sanitized
+            }
+
+            let index = sanitized.index(sanitized.startIndex, offsetBy: 88)
+            return String(sanitized[..<index]) + "..."
         }
 
-        if firstLine.count <= 88 {
-            return firstLine
-        }
+        return nil
+    }
 
-        let index = firstLine.index(firstLine.startIndex, offsetBy: 88)
-        return String(firstLine[..<index]) + "..."
+    private func cleanSessionName(from message: String) -> String {
+        candidateSessionName(from: message) ?? "Untitled session"
     }
 
     private func truncateLargeText(_ value: String?) -> String? {
