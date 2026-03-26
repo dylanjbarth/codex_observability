@@ -20,7 +20,7 @@ Capture a fresh screenshot with the bundled script, then hand the absolute path 
 Run from the workspace root:
 
 ```bash
-python3 skills/swift-ui-shots/scripts/capture_ui_shot.py --mode mac-window --app-name CodexTokenBar
+python3 skills/swift-ui-shots/scripts/capture_ui_shot.py --mode mac-window --app-name CodexInspector
 ```
 
 Fallback when window automation is blocked or app name is unknown:

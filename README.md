@@ -1,4 +1,4 @@
-# CodexTokenBar
+# CodexInspector
 
 A native macOS menu bar app that reads local Codex session logs and shows live token usage with charts.
 
@@ -44,7 +44,7 @@ The app launches as a menu bar utility (no dock icon).
 - If you do not see the item immediately, check macOS menu bar overflow or Control Center (your menu bar may be full).
 - Quit old instances before relaunching:
   ```bash
-  pkill -f CodexTokenBar || true
+  pkill -f CodexInspector || true
   swift run
   ```
 
@@ -63,12 +63,12 @@ The app launches as a menu bar utility (no dock icon).
 
 ## Project layout
 
-- `Sources/CodexTokenBar/CodexTokenBarApp.swift`: app entry + menu bar scene
-- `Sources/CodexTokenBar/DashboardView.swift`: UI and charts
-- `Sources/CodexTokenBar/TokenUsageStore.swift`: refresh loop, aggregation, view state
-- `Sources/CodexTokenBar/TokenUsageService.swift`: JSONL discovery, parsing, file cache
-- `Sources/CodexTokenBar/Models.swift`: shared models and bucket metadata
-- `Sources/CodexTokenBar/Formatters.swift`: token formatting helpers
+- `Sources/CodexInspector/CodexInspectorApp.swift`: app entry + menu bar scene
+- `Sources/CodexInspector/DashboardView.swift`: UI and charts
+- `Sources/CodexInspector/TokenUsageStore.swift`: refresh loop, aggregation, view state
+- `Sources/CodexInspector/TokenUsageService.swift`: JSONL discovery, parsing, file cache
+- `Sources/CodexInspector/Models.swift`: shared models and bucket metadata
+- `Sources/CodexInspector/Formatters.swift`: token formatting helpers
 
 ## Roadmap
 

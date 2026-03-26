@@ -4,7 +4,7 @@ import SwiftUI
 
 @main
 @MainActor
-enum CodexTokenBarMain {
+enum CodexInspectorMain {
     private static let appDelegate = AppDelegate()
 
     static func main() {
@@ -45,14 +45,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let button = item.button {
             button.target = self
             button.action = #selector(togglePopover(_:))
-            if let image = NSImage(systemSymbolName: "chart.line.uptrend.xyaxis", accessibilityDescription: "Codex tokens") {
+            if let image = NSImage(systemSymbolName: "chart.line.uptrend.xyaxis", accessibilityDescription: "Codex Inspector tokens") {
                 image.isTemplate = true
                 button.image = image
                 button.title = ""
                 button.imagePosition = .imageOnly
             } else {
                 button.image = nil
-                button.title = "CTB"
+                button.title = "CI"
                 button.imagePosition = .noImage
             }
             button.toolTip = store.menuBarLabel
@@ -161,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateStatusTitle(_ label: String) {
-        statusItem?.button?.toolTip = "CodexTokenBar: \(label)"
+        statusItem?.button?.toolTip = "Codex Inspector: \(label)"
     }
 
     private func openMainWindow() {
@@ -177,7 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "CodexTokenBar"
+        window.title = "Codex Inspector"
         window.isReleasedWhenClosed = false
         window.contentViewController = NSHostingController(rootView: DashboardView(store: store))
         window.center()

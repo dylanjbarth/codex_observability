@@ -28,7 +28,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--app-name",
         default="",
-        help="mac-window only: macOS process name (example: CodexTokenBar). Defaults to frontmost app.",
+        help="mac-window only: macOS process name (example: CodexInspector). Defaults to frontmost app.",
     )
     parser.add_argument(
         "--window-index",

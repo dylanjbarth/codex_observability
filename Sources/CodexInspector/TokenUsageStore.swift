@@ -386,6 +386,15 @@ final class TokenUsageStore: ObservableObject {
             ?? URL(filePath: NSHomeDirectory()).appending(path: "Library/Application Support")
 
         return appSupportRoot
+            .appending(path: "CodexInspector", directoryHint: .isDirectory)
+            .appending(path: "usage-cache-v1.json")
+    }
+
+    private var legacyCacheURL: URL {
+        let appSupportRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(filePath: NSHomeDirectory()).appending(path: "Library/Application Support")
+
+        return appSupportRoot
             .appending(path: "CodexTokenBar", directoryHint: .isDirectory)
             .appending(path: "usage-cache-v1.json")
     }
@@ -605,7 +614,7 @@ final class TokenUsageStore: ObservableObject {
     }
 
     private func loadPersistedCacheIfAvailable() {
-        let url = cacheURL
+        let url = persistedCacheURL()
         guard let data = try? Data(contentsOf: url) else {
             return
         }
@@ -630,6 +639,18 @@ final class TokenUsageStore: ObservableObject {
         isUsingCachedData = !(sessions.isEmpty && tokenDeltas.isEmpty)
 
         lastPersistedSignature = signatureForCurrentState()
+    }
+
+    private func persistedCacheURL() -> URL {
+        if FileManager.default.fileExists(atPath: cacheURL.path) {
+            return cacheURL
+        }
+
+        if FileManager.default.fileExists(atPath: legacyCacheURL.path) {
+            return legacyCacheURL
+        }
+
+        return cacheURL
     }
 
     private func persistUsageCacheIfNeeded() {
